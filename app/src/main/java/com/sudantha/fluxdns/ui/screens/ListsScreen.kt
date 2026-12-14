@@ -20,12 +20,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.AltRoute
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Block
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -56,8 +52,8 @@ import com.sudantha.fluxdns.data.Cfg.strMap
 import com.sudantha.fluxdns.data.Cfg.withMap
 import com.sudantha.fluxdns.data.Cfg.withStrings
 import com.sudantha.fluxdns.data.LiveStatus
+import com.sudantha.fluxdns.ui.components.DomainMark
 import com.sudantha.fluxdns.ui.components.EmptyHint
-import com.sudantha.fluxdns.ui.components.Favicon
 import com.sudantha.fluxdns.ui.components.FluxCard
 import com.sudantha.fluxdns.ui.components.FluxField
 import com.sudantha.fluxdns.ui.components.GhostButton
@@ -69,6 +65,7 @@ import com.sudantha.fluxdns.ui.components.SmallBadge
 import com.sudantha.fluxdns.ui.components.bounceClick
 import com.sudantha.fluxdns.ui.components.fmt
 import com.sudantha.fluxdns.ui.theme.Flux
+import com.sudantha.fluxdns.ui.theme.Mono
 import kotlinx.serialization.json.JsonObject
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -106,67 +103,70 @@ fun ListsScreen(
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 28.dp),
             ) {
-                Text("Blocklist Catalog", style = MaterialTheme.typography.titleLarge, color = Flux.Text)
+                Text("Blocklist Directory", style = MaterialTheme.typography.titleMedium, color = Flux.Text)
                 Text(
-                    "Curated community ad, tracker & malware lists — automatically refreshed.",
+                    "Maintained ad, telemetry, and malware filter subscriptions.",
                     style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(top = 4.dp, bottom = 14.dp),
+                    modifier = Modifier.padding(top = 2.dp, bottom = 12.dp),
                 )
 
                 Catalog.blocklists.forEachIndexed { i, item ->
                     if (i > 0) HorizontalDivider(color = Flux.Stroke)
                     val added = item.url in activeLists
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text(item.name, color = Flux.Text, fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp)
-                            Text(item.desc, color = Flux.Muted, fontSize = 12.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 2.dp))
-                            Text(item.site, color = Flux.Cyan, fontSize = 11.sp, modifier = Modifier.padding(top = 3.dp))
+                            Text(item.name, color = Flux.Text, fontWeight = FontWeight.Medium, fontSize = 13.5.sp)
+                            Text(item.desc, color = Flux.Muted, fontSize = 11.5.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 2.dp))
+                            Text(item.site, style = Mono.copy(fontSize = 10.5.sp), color = Flux.Dim, modifier = Modifier.padding(top = 3.dp))
                         }
                         Spacer(Modifier.width(10.dp))
-                        val c = if (added) Flux.Green else Flux.Cyan
                         Text(
-                            if (added) "ADDED" else "ADD",
-                            color = c,
+                            if (added) "Active" else "Enable",
+                            color = if (added) Flux.AccentSoft else Flux.Text,
                             fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.Medium,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(c.copy(alpha = 0.14f))
-                                .border(1.dp, c.copy(alpha = 0.40f), RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(if (added) Flux.Accent.copy(alpha = 0.14f) else Flux.SurfaceHi)
+                                .border(
+                                    1.dp,
+                                    if (added) Flux.Accent.copy(alpha = 0.5f) else Flux.StrokeHi,
+                                    RoundedCornerShape(7.dp),
+                                )
                                 .bounceClick {
                                     val next = if (added) activeLists - item.url else activeLists + item.url
-                                    onUpdateConfig(if (added) "Removed ${item.name}" else "Added ${item.name}") {
+                                    onUpdateConfig(if (added) "Removed ${item.name}" else "Enabled ${item.name}") {
                                         it.withStrings("blocking.denylists", next)
                                     }
                                 }
-                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                                .padding(horizontal = 11.dp, vertical = 6.dp),
                         )
                     }
                 }
 
                 HorizontalDivider(color = Flux.Stroke, modifier = Modifier.padding(vertical = 10.dp))
-                Text("Custom Remote Blocklist URL", color = Flux.Text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Text("Custom List URL", color = Flux.Text, fontWeight = FontWeight.Medium, fontSize = 13.5.sp)
                 Spacer(Modifier.height(8.dp))
                 FluxField(
                     value = customUrl,
                     onValueChange = { customUrl = it },
-                    label = "https://example.com/hosts.txt",
-                    leading = Icons.Rounded.Link,
+                    label = "https://example.com/blocklist.txt",
+                    monospace = true,
                     keyboardType = KeyboardType.Uri,
                 )
                 Spacer(Modifier.height(10.dp))
                 GradientButton(
-                    text = "Add Custom Blocklist",
+                    text = "Add URL",
                     icon = Icons.Rounded.Add,
                     enabled = customUrl.isNotBlank(),
                     modifier = Modifier.fillMaxWidth(),
                     onClick = {
                         val u = customUrl.trim()
                         if (!u.startsWith("http://", true) && !u.startsWith("https://", true)) {
-                            onToast("Enter a valid http(s):// blocklist URL")
+                            onToast("Enter a valid http(s):// URL")
                         } else {
                             if (u !in activeLists) {
                                 onUpdateConfig("Custom blocklist added") {
@@ -185,7 +185,7 @@ fun ListsScreen(
     LazyColumn(
         state = listState,
         contentPadding = contentPadding,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
     ) {
         item(key = "seg", contentType = "seg") {
@@ -199,9 +199,9 @@ fun ListsScreen(
         if (config == null) {
             items(3, key = { "lists_sk_$it" }) {
                 FluxCard {
-                    Skeleton(Modifier.fillMaxWidth(0.55f), 18.dp)
+                    Skeleton(Modifier.fillMaxWidth(0.55f), 16.dp)
                     Spacer(Modifier.height(10.dp))
-                    Skeleton(Modifier.fillMaxWidth(), 48.dp)
+                    Skeleton(Modifier.fillMaxWidth(), 44.dp)
                 }
             }
             return@LazyColumn
@@ -211,32 +211,32 @@ fun ListsScreen(
             0 -> {
                 val totalRules = (live?.blocking?.denylistExact ?: 0L) + (live?.blocking?.denylistWildcard ?: 0L)
                 item(key = "bl_summary") {
-                    FluxCard(highlight = true) {
+                    FluxCard {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    if (live?.blocking?.refreshing == true) "Refreshing blocklists…"
-                                    else "${fmt(totalRules)} Active Rules",
+                                    if (live?.blocking?.refreshing == true) "Syncing subscriptions…"
+                                    else "${fmt(totalRules)} Compiled Rules",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = Flux.Text,
                                 )
                                 Text(
-                                    text = live?.blocking?.lastRefresh?.let { "Updated $it" }
-                                        ?: "${activeLists.size} active subscription lists",
+                                    text = live?.blocking?.lastRefresh?.let { "Last sync: $it" }
+                                        ?: "${activeLists.size} active lists",
                                     color = Flux.Muted,
                                     fontSize = 12.sp,
                                     modifier = Modifier.padding(top = 2.dp),
                                 )
                             }
                             GhostButton(
-                                text = "Refresh",
+                                text = "Sync",
                                 icon = Icons.Rounded.Refresh,
                                 onClick = onRefreshLists,
                             )
                         }
-                        Spacer(Modifier.height(14.dp))
+                        Spacer(Modifier.height(12.dp))
                         GradientButton(
-                            text = "Add Blocklist",
+                            text = "Manage Blocklists",
                             icon = Icons.Rounded.Add,
                             modifier = Modifier.fillMaxWidth(),
                             onClick = { showCatalog = true },
@@ -246,27 +246,25 @@ fun ListsScreen(
 
                 if (activeLists.isEmpty()) {
                     item(key = "bl_empty") {
-                        FluxCard {
-                            EmptyHint("No blocklists active yet. Tap Add Blocklist above to pick from HaGeZi, OISD, AdGuard & more.")
-                        }
+                        FluxCard { EmptyHint("No filter lists enabled.") }
                     }
                 } else {
                     items(activeLists, key = { "bl_$it" }) { url ->
                         val cat = Catalog.blocklists.find { it.url == url }
                         val count = listCounts[url]
-                        FluxCard(padding = PaddingValues(15.dp)) {
+                        FluxCard(padding = PaddingValues(14.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(
                                         cat?.name ?: url,
                                         color = Flux.Text,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 14.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 13.5.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
-                                        cat?.desc ?: "Custom remote blocklist",
+                                        cat?.desc ?: "Custom remote filter subscription",
                                         color = Flux.Muted,
                                         fontSize = 12.sp,
                                         lineHeight = 16.sp,
@@ -278,11 +276,17 @@ fun ListsScreen(
                                         modifier = Modifier.padding(top = 8.dp),
                                     ) {
                                         SmallBadge(
-                                            text = if (count != null) "${fmt(count)} domains" else "Syncing…",
-                                            color = Flux.Cyan,
+                                            text = if (count != null) "${fmt(count)} rules" else "Syncing",
+                                            highlighted = true,
                                         )
                                         if (cat != null) {
-                                            Text(cat.site, color = Flux.Dim, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(
+                                                cat.site,
+                                                style = Mono.copy(fontSize = 10.5.sp),
+                                                color = Flux.Dim,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
                                         }
                                     }
                                 }
@@ -293,7 +297,7 @@ fun ListsScreen(
                                         }
                                     },
                                 ) {
-                                    Icon(Icons.Rounded.DeleteOutline, "Remove", tint = Flux.Red)
+                                    Icon(Icons.Rounded.Close, "Remove", tint = Flux.Muted, modifier = Modifier.size(18.dp))
                                 }
                             }
                         }
@@ -307,16 +311,16 @@ fun ListsScreen(
                     var input by rememberSaveable { mutableStateOf("") }
                     FluxCard {
                         SectionHeader(
-                            title = "Manual Denylist",
-                            subtitle = "Block specific domains and all of their subdomains (*.domain.com)",
+                            title = "Denylist",
+                            subtitle = "Block exact domains and all subdomains (*.domain.com)",
                         )
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(10.dp))
                         FluxField(
                             value = input,
                             onValueChange = { input = it },
-                            label = "Domain to block",
+                            label = "Domain",
                             placeholder = "ads.example.com",
-                            leading = Icons.Rounded.Block,
+                            monospace = true,
                             keyboardType = KeyboardType.Uri,
                             imeAction = ImeAction.Done,
                             onIme = {
@@ -326,10 +330,10 @@ fun ListsScreen(
                                 }
                             },
                         )
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(10.dp))
                         GradientButton(
-                            text = "Add to Denylist",
-                            icon = Icons.Rounded.Block,
+                            text = "Block Domain",
+                            danger = true,
                             enabled = input.isNotBlank(),
                             modifier = Modifier.fillMaxWidth(),
                             onClick = {
@@ -341,16 +345,10 @@ fun ListsScreen(
                 }
 
                 if (deny.isEmpty()) {
-                    item(key = "deny_empty") {
-                        FluxCard { EmptyHint("No domains in your Denylist yet.") }
-                    }
+                    item(key = "deny_empty") { FluxCard { EmptyHint("Denylist is empty.") } }
                 } else {
                     items(deny, key = { "deny_$it" }) { domain ->
-                        DomainRuleRow(
-                            domain = domain,
-                            isDeny = true,
-                            onDelete = { onRemoveDomain("deny", domain) },
-                        )
+                        DomainRuleItem(domain = domain, isDeny = true) { onRemoveDomain("deny", domain) }
                     }
                 }
             }
@@ -361,16 +359,16 @@ fun ListsScreen(
                     var input by rememberSaveable { mutableStateOf("") }
                     FluxCard {
                         SectionHeader(
-                            title = "Manual Allowlist",
-                            subtitle = "Domains here are never blocked, overriding all Blocklists & Parental Controls",
+                            title = "Allowlist",
+                            subtitle = "Bypass all blocklists, CNAME checks, and category restrictions",
                         )
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(10.dp))
                         FluxField(
                             value = input,
                             onValueChange = { input = it },
-                            label = "Domain to allow",
+                            label = "Domain",
                             placeholder = "example.com",
-                            leading = Icons.Rounded.CheckCircle,
+                            monospace = true,
                             keyboardType = KeyboardType.Uri,
                             imeAction = ImeAction.Done,
                             onIme = {
@@ -380,10 +378,9 @@ fun ListsScreen(
                                 }
                             },
                         )
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(10.dp))
                         GradientButton(
-                            text = "Add to Allowlist",
-                            icon = Icons.Rounded.CheckCircle,
+                            text = "Allow Domain",
                             enabled = input.isNotBlank(),
                             modifier = Modifier.fillMaxWidth(),
                             onClick = {
@@ -395,16 +392,10 @@ fun ListsScreen(
                 }
 
                 if (allow.isEmpty()) {
-                    item(key = "allow_empty") {
-                        FluxCard { EmptyHint("No domains in your Allowlist yet.") }
-                    }
+                    item(key = "allow_empty") { FluxCard { EmptyHint("Allowlist is empty.") } }
                 } else {
                     items(allow, key = { "allow_$it" }) { domain ->
-                        DomainRuleRow(
-                            domain = domain,
-                            isDeny = false,
-                            onDelete = { onRemoveDomain("allow", domain) },
-                        )
+                        DomainRuleItem(domain = domain, isDeny = false) { onRemoveDomain("allow", domain) }
                     }
                 }
             }
@@ -419,32 +410,32 @@ fun ListsScreen(
 
                     FluxCard {
                         SectionHeader(
-                            title = "Custom DNS Rewrites",
-                            subtitle = "Map custom LAN hostnames directly to local or remote IP addresses",
+                            title = "DNS Rewrites",
+                            subtitle = "Static A / AAAA overrides for local and split-horizon hosts",
                         )
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(10.dp))
                         FluxField(
                             value = host,
                             onValueChange = { host = it },
                             label = "Hostname",
-                            placeholder = "router.home or nas.local",
-                            leading = Icons.AutoMirrored.Rounded.AltRoute,
+                            placeholder = "router.lan",
+                            monospace = true,
                             keyboardType = KeyboardType.Uri,
                             imeAction = ImeAction.Next,
                         )
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(8.dp))
                         FluxField(
                             value = ip,
                             onValueChange = { ip = it },
-                            label = "Target IP Address",
+                            label = "Target IP",
                             placeholder = "192.168.1.1",
+                            monospace = true,
                             keyboardType = KeyboardType.Uri,
                             imeAction = ImeAction.Done,
                         )
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(10.dp))
                         GradientButton(
-                            text = "Save DNS Rewrite",
-                            icon = Icons.Rounded.Add,
+                            text = "Add Rewrite",
                             enabled = host.isNotBlank() && ip.isNotBlank(),
                             modifier = Modifier.fillMaxWidth(),
                             onClick = {
@@ -463,18 +454,16 @@ fun ListsScreen(
                 }
 
                 if (entries.isEmpty()) {
-                    item(key = "rw_empty") {
-                        FluxCard { EmptyHint("No custom DNS rewrites configured.") }
-                    }
+                    item(key = "rw_empty") { FluxCard { EmptyHint("No DNS rewrites configured.") } }
                 } else {
                     items(entries, key = { "rw_${it.key}" }) { (domain, targetIp) ->
-                        FluxCard(padding = PaddingValues(horizontal = 15.dp, vertical = 12.dp)) {
+                        FluxCard(padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Favicon(domain = domain, size = 34.dp)
-                                Spacer(Modifier.width(12.dp))
+                                DomainMark(domain = domain, size = 28.dp)
+                                Spacer(Modifier.width(10.dp))
                                 Column(Modifier.weight(1f)) {
-                                    Text(domain, color = Flux.Text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                                    Text("→ $targetIp", color = Flux.Cyan, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                                    Text(domain, style = Mono.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium), color = Flux.Text)
+                                    Text(targetIp, style = Mono.copy(fontSize = 11.5.sp), color = Flux.Muted)
                                 }
                                 IconButton(
                                     onClick = {
@@ -483,7 +472,7 @@ fun ListsScreen(
                                         }
                                     },
                                 ) {
-                                    Icon(Icons.Rounded.DeleteOutline, "Delete", tint = Flux.Red)
+                                    Icon(Icons.Rounded.Close, "Delete", tint = Flux.Muted, modifier = Modifier.size(18.dp))
                                 }
                             }
                         }
@@ -495,35 +484,36 @@ fun ListsScreen(
 }
 
 @Composable
-private fun DomainRuleRow(
+private fun DomainRuleItem(
     domain: String,
     isDeny: Boolean,
     onDelete: () -> Unit,
 ) {
-    val accent = if (isDeny) Flux.Red else Flux.Green
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(if (isDeny) Flux.Red.copy(alpha = 0.06f) else Flux.Surface)
-            .border(1.dp, if (isDeny) Flux.Red.copy(alpha = 0.28f) else Flux.Stroke, RoundedCornerShape(18.dp))
-            .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+            .clip(RoundedCornerShape(11.dp))
+            .background(Flux.Surface)
+            .border(
+                1.dp,
+                if (isDeny) Flux.Danger.copy(alpha = 0.25f) else Flux.Stroke,
+                RoundedCornerShape(11.dp),
+            )
+            .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Favicon(domain = domain, size = 32.dp)
+        DomainMark(domain = domain, size = 26.dp)
         Spacer(Modifier.width(10.dp))
-        Text("*.", color = accent, fontWeight = FontWeight.Bold, fontSize = 14.sp)
         Text(
-            domain,
+            "*.$domain",
+            style = Mono.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium),
             color = Flux.Text,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 14.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
         IconButton(onClick = onDelete) {
-            Icon(Icons.Rounded.DeleteOutline, "Remove", tint = Flux.Red)
+            Icon(Icons.Rounded.Close, "Remove", tint = Flux.Muted, modifier = Modifier.size(18.dp))
         }
     }
 }

@@ -1,17 +1,13 @@
 package com.sudantha.fluxdns
 
-import android.animation.ObjectAnimator
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
-import android.view.View
-import android.view.animation.PathInterpolator
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.core.animation.doOnEnd
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.sudantha.fluxdns.ui.AppViewModel
 import com.sudantha.fluxdns.ui.MainScreen
@@ -25,15 +21,8 @@ class MainActivity : ComponentActivity() {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
 
-        splash.setOnExitAnimationListener { provider ->
-            val root: View = provider.view
-            ObjectAnimator.ofFloat(root, View.ALPHA, 1f, 0f).apply {
-                duration = 200L
-                interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
-                doOnEnd { provider.remove() }
-                start()
-            }
-        }
+        // Immediate handoff onto identical #090A0D surface — avoids competing View + Compose animations.
+        splash.setOnExitAnimationListener { provider -> provider.remove() }
 
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),

@@ -25,12 +25,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Block
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
@@ -50,8 +46,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -59,19 +55,20 @@ import androidx.compose.ui.unit.sp
 import com.sudantha.fluxdns.data.LogEntry
 import com.sudantha.fluxdns.ui.LogRow
 import com.sudantha.fluxdns.ui.LogsState
+import com.sudantha.fluxdns.ui.components.DomainMark
 import com.sudantha.fluxdns.ui.components.EmptyHint
-import com.sudantha.fluxdns.ui.components.Favicon
 import com.sudantha.fluxdns.ui.components.FluxCard
 import com.sudantha.fluxdns.ui.components.FluxField
 import com.sudantha.fluxdns.ui.components.GradientButton
-import com.sudantha.fluxdns.ui.components.PulseDot
 import com.sudantha.fluxdns.ui.components.RoundIconButton
 import com.sudantha.fluxdns.ui.components.SelectChip
 import com.sudantha.fluxdns.ui.components.Skeleton
 import com.sudantha.fluxdns.ui.components.SmallBadge
+import com.sudantha.fluxdns.ui.components.StatusDot
 import com.sudantha.fluxdns.ui.components.StatusTag
 import com.sudantha.fluxdns.ui.components.bounceClick
 import com.sudantha.fluxdns.ui.theme.Flux
+import com.sudantha.fluxdns.ui.theme.Mono
 import kotlinx.coroutines.flow.distinctUntilChanged
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -101,7 +98,7 @@ fun LogsScreen(
     val context = LocalContext.current
     var inspected by remember { mutableStateOf<LogEntry?>(null) }
 
-    val timeFmt = remember { SimpleDateFormat("h:mm:ss a", Locale.getDefault()) }
+    val timeFmt = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
     val dateFmt = remember { SimpleDateFormat("MMM dd", Locale.getDefault()) }
 
     LaunchedEffect(listState, state.hasMore, state.loading) {
@@ -129,44 +126,38 @@ fun LogsScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Favicon(domain = e.domain, size = 42.dp)
+                    DomainMark(domain = e.domain, size = 36.dp)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(e.domain, style = MaterialTheme.typography.titleMedium, color = Flux.Text)
+                        Text(e.domain, style = Mono.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), color = Flux.Text)
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier.padding(top = 4.dp),
                         ) {
                             StatusTag(e.status)
-                            if (e.qtype.isNotBlank()) SmallBadge(e.qtype, Flux.Cyan)
-                            if (!e.protocol.isNullOrBlank()) SmallBadge(e.protocol, Flux.Violet)
+                            if (e.qtype.isNotBlank()) SmallBadge(e.qtype)
+                            if (!e.protocol.isNullOrBlank()) SmallBadge(e.protocol, highlighted = true)
                         }
                     }
                 }
 
                 Spacer(Modifier.height(4.dp))
-                InspectorRow("Timestamp", "${dateFmt.format(Date(e.ts))} • ${timeFmt.format(Date(e.ts))}", context, null)
+                InspectorRow("Timestamp", "${dateFmt.format(Date(e.ts))} · ${timeFmt.format(Date(e.ts))}", context, null)
                 InspectorRow("Domain", e.domain, context, onToast)
-                if (!e.answerIp.isNullOrBlank()) {
-                    InspectorRow("Resolved Answer", e.answerIp, context, onToast)
-                }
-                if (!e.reason.isNullOrBlank()) {
-                    InspectorRow("Rule / Reason", e.reason, context, onToast)
-                }
+                if (!e.answerIp.isNullOrBlank()) InspectorRow("Answer", e.answerIp, context, onToast)
+                if (!e.reason.isNullOrBlank()) InspectorRow("Policy / Rule", e.reason, context, onToast)
                 val client = e.clientId?.takeIf { it.isNotBlank() } ?: e.clientIp.orEmpty()
-                if (client.isNotBlank()) {
-                    InspectorRow("Client", client, context, onToast)
-                }
+                if (client.isNotBlank()) InspectorRow("Client", client, context, onToast)
                 InspectorRow("Latency", String.format(Locale.US, "%.2f ms", e.latencyMs), context, null)
 
                 Spacer(Modifier.height(6.dp))
                 GradientButton(
-                    text = if (e.isBlocked) "Add ${e.domain} to Allowlist" else "Block ${e.domain} in Denylist",
-                    icon = if (e.isBlocked) Icons.Rounded.CheckCircle else Icons.Rounded.Block,
+                    text = if (e.isBlocked) "Add to Allowlist" else "Add to Denylist",
+                    danger = !e.isBlocked,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = {
                         onDomainAction(if (e.isBlocked) "allow" else "deny", e.domain)
@@ -180,21 +171,22 @@ fun LogsScreen(
     LazyColumn(
         state = listState,
         contentPadding = contentPadding,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
     ) {
         item(key = "controls", contentType = "controls") {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 FluxField(
                     value = state.query,
                     onValueChange = onQueryChange,
-                    label = "Search logs",
-                    placeholder = "Domains, client IPs, or block reasons…",
+                    label = "Filter query stream",
+                    placeholder = "Domain, client IP, or block reason…",
                     leading = Icons.Rounded.Search,
+                    monospace = true,
                     trailing = if (state.query.isNotEmpty()) {
                         {
                             IconButton(onClick = { onQueryChange("") }) {
-                                Icon(Icons.Rounded.Close, "Clear", tint = Flux.Muted)
+                                Icon(Icons.Rounded.Close, "Clear", tint = Flux.Muted, modifier = Modifier.size(17.dp))
                             }
                         }
                     } else {
@@ -207,10 +199,8 @@ fun LogsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         LOG_FILTERS.forEach { (key, label) ->
                             SelectChip(
@@ -223,66 +213,48 @@ fun LogsScreen(
 
                     Spacer(Modifier.width(8.dp))
 
-                    // Live / Paused streaming pill
                     Row(
                         modifier = Modifier
-                            .height(38.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(if (state.paused) Flux.Amber.copy(alpha = 0.14f) else Flux.Green.copy(alpha = 0.14f))
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Flux.Surface)
                             .border(
                                 1.dp,
-                                if (state.paused) Flux.Amber.copy(alpha = 0.45f) else Flux.Green.copy(alpha = 0.45f),
-                                RoundedCornerShape(50),
+                                if (!state.paused) Flux.Accent.copy(alpha = 0.45f) else Flux.Stroke,
+                                RoundedCornerShape(8.dp),
                             )
                             .bounceClick(onClick = onTogglePause)
-                            .padding(horizontal = 11.dp),
+                            .padding(horizontal = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        PulseDot(
-                            color = if (state.paused) Flux.Amber else Flux.Green,
-                            active = !state.paused,
-                            size = 7.dp,
-                        )
-                        Spacer(Modifier.width(5.dp))
+                        StatusDot(active = !state.paused, size = 6.dp)
+                        Spacer(Modifier.width(6.dp))
                         Text(
                             if (state.paused) "PAUSED" else "LIVE",
-                            color = if (state.paused) Flux.Amber else Flux.Green,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Spacer(Modifier.width(3.dp))
-                        Icon(
-                            if (state.paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                            contentDescription = null,
-                            tint = if (state.paused) Flux.Amber else Flux.Green,
-                            modifier = Modifier.size(15.dp),
+                            color = if (state.paused) Flux.Muted else Flux.Text,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
                         )
                     }
 
                     Spacer(Modifier.width(6.dp))
-                    RoundIconButton(
-                        icon = Icons.Rounded.Refresh,
-                        tint = Flux.Cyan,
-                        size = 38.dp,
-                        onClick = onRefresh,
-                    )
+                    RoundIconButton(icon = Icons.Rounded.Refresh, onClick = onRefresh)
                 }
             }
         }
 
         if (state.rows.isEmpty() && state.loading) {
             items(6, key = { "sk_$it" }, contentType = { "skeleton" }) {
-                FluxCard(padding = PaddingValues(14.dp)) {
-                    Skeleton(Modifier.fillMaxWidth(0.65f), 16.dp)
+                FluxCard(padding = PaddingValues(13.dp)) {
+                    Skeleton(Modifier.fillMaxWidth(0.6f), 14.dp)
                     Spacer(Modifier.height(8.dp))
-                    Skeleton(Modifier.fillMaxWidth(0.45f), 12.dp)
+                    Skeleton(Modifier.fillMaxWidth(0.4f), 11.dp)
                 }
             }
         } else if (state.rows.isEmpty()) {
             item(key = "empty", contentType = "empty") {
-                FluxCard {
-                    EmptyHint("No matching DNS query logs found.")
-                }
+                FluxCard { EmptyHint("No matching DNS query records.") }
             }
         } else {
             items(
@@ -290,30 +262,28 @@ fun LogsScreen(
                 key = { it.id },
                 contentType = { "log" },
             ) { row ->
-                LogItemCard(
+                LogRowItem(
                     row = row,
                     timeText = remember(row.e.ts) { timeFmt.format(Date(row.e.ts)) },
-                    dateText = remember(row.e.ts) { dateFmt.format(Date(row.e.ts)) },
                     onClick = { inspected = row.e },
-                    onAction = {
-                        onDomainAction(if (row.e.isBlocked) "allow" else "deny", row.e.domain)
-                    },
+                    onAction = { onDomainAction(if (row.e.isBlocked) "allow" else "deny", row.e.domain) },
                 )
             }
 
             item(key = "footer", contentType = "footer") {
                 Box(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (state.loading) {
-                        CircularProgressIndicator(Modifier.size(22.dp), color = Flux.Cyan, strokeWidth = 2.2.dp)
+                        CircularProgressIndicator(Modifier.size(18.dp), color = Flux.Accent, strokeWidth = 2.dp)
                     } else {
                         Text(
-                            if (state.hasMore) "Loaded ${state.rows.size} queries • scroll for more"
-                            else "Showing all ${state.rows.size} matching queries",
+                            if (state.hasMore) "${state.rows.size} entries · scroll for older"
+                            else "${state.rows.size} entries",
                             color = Flux.Dim,
-                            fontSize = 12.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
                         )
                     }
                 }
@@ -323,77 +293,76 @@ fun LogsScreen(
 }
 
 @Composable
-private fun LogItemCard(
+private fun LogRowItem(
     row: LogRow,
     timeText: String,
-    dateText: String,
     onClick: () -> Unit,
     onAction: () -> Unit,
 ) {
     val e = row.e
     val blocked = e.isBlocked
-    val borderColor = if (blocked) Flux.Red.copy(alpha = 0.32f) else Flux.Stroke
-    val latencyColor = when {
-        e.latencyMs < 2.0 -> Flux.Green
-        e.latencyMs < 45.0 -> Flux.Cyan
-        else -> Flux.Amber
-    }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(if (blocked) Flux.Red.copy(alpha = 0.06f) else Flux.Surface)
-            .border(1.dp, borderColor, RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(11.dp))
+            .background(Flux.Surface)
+            .border(
+                1.dp,
+                if (blocked) Flux.Danger.copy(alpha = 0.25f) else Flux.Stroke,
+                RoundedCornerShape(11.dp),
+            )
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Favicon(domain = e.domain, size = 34.dp)
+            DomainMark(domain = e.domain, size = 28.dp)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     e.domain,
+                    style = Mono.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium),
                     color = Flux.Text,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 val sub = buildString {
                     if (!e.reason.isNullOrBlank()) append(e.reason)
                     if (!e.answerIp.isNullOrBlank()) {
-                        if (isNotEmpty()) append(" • ")
-                        append("→ ").append(e.answerIp)
+                        if (isNotEmpty()) append(" · ")
+                        append(e.answerIp)
                     }
                 }
                 if (sub.isNotEmpty()) {
                     Text(
                         sub,
-                        color = if (blocked) Flux.Red.copy(alpha = 0.85f) else Flux.Muted,
-                        fontSize = 11.5.sp,
+                        style = Mono.copy(fontSize = 11.sp),
+                        color = if (blocked) Flux.Danger else Flux.Muted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
             Spacer(Modifier.width(8.dp))
-            val actColor = if (blocked) Flux.Green else Flux.Red
             Text(
                 if (blocked) "Allow" else "Deny",
-                color = actColor,
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.Bold,
+                color = if (blocked) Flux.Text else Flux.Danger,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(actColor.copy(alpha = 0.13f))
-                    .border(1.dp, actColor.copy(alpha = 0.30f), RoundedCornerShape(9.dp))
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Flux.SurfaceHi)
+                    .border(
+                        1.dp,
+                        if (blocked) Flux.StrokeHi else Flux.Danger.copy(alpha = 0.30f),
+                        RoundedCornerShape(6.dp),
+                    )
                     .bounceClick(onClick = onAction)
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
             )
         }
 
-        Spacer(Modifier.height(9.dp))
+        Spacer(Modifier.height(8.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -406,37 +375,31 @@ private fun LogItemCard(
             }
             val client = e.clientId?.takeIf { it.isNotBlank() } ?: e.clientIp.orEmpty()
             val proto = e.protocol?.takeIf { it.isNotBlank() }
-            if (client.isNotBlank() || proto != null) {
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    buildString {
-                        append(client)
-                        if (proto != null) {
-                            if (isNotEmpty()) append(" · ")
-                            append(proto)
-                        }
-                    },
-                    color = Flux.Muted,
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-            } else {
-                Spacer(Modifier.weight(1f))
-            }
+            Text(
+                text = buildString {
+                    if (client.isNotBlank()) append(client)
+                    if (proto != null) {
+                        if (isNotEmpty()) append(" · ")
+                        append(proto)
+                    }
+                },
+                style = Mono.copy(fontSize = 10.5.sp),
+                color = Flux.Dim,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
+            )
 
             Text(
-                String.format(Locale.US, "%.1f ms", e.latencyMs),
-                color = latencyColor,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
+                String.format(Locale.US, "%.1fms", e.latencyMs),
+                style = Mono.copy(fontSize = 10.5.sp),
+                color = Flux.Muted,
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                "$dateText · $timeText",
+                timeText,
+                style = Mono.copy(fontSize = 10.5.sp),
                 color = Flux.Dim,
-                fontSize = 10.5.sp,
             )
         }
     }
@@ -452,23 +415,23 @@ private fun InspectorRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(Flux.Bg.copy(alpha = 0.65f))
-            .border(1.dp, Flux.Stroke, RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(8.dp))
+            .background(Flux.Bg)
+            .border(1.dp, Flux.Stroke, RoundedCornerShape(8.dp))
             .clickable(enabled = onToast != null) {
                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(ClipData.newPlainText(label, value))
                 onToast?.invoke("Copied $label")
             }
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(label, color = Flux.Muted, fontSize = 11.sp)
-            Text(value, color = Flux.Text, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+            Text(label, color = Flux.Dim, fontSize = 10.5.sp)
+            Text(value, style = Mono.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Medium), color = Flux.Text)
         }
         if (onToast != null) {
-            Icon(Icons.Rounded.ContentCopy, "Copy", tint = Flux.Cyan, modifier = Modifier.size(16.dp))
+            Icon(Icons.Rounded.ContentCopy, "Copy", tint = Flux.Muted, modifier = Modifier.size(15.dp))
         }
     }
 }

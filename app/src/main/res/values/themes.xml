@@ -6,13 +6,13 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>
-        <item name="android:colorAccent">@color/flux_cyan</item>
+        <item name="android:colorAccent">@color/flux_accent</item>
     </style>
 
     <style name="Theme.FluxDNS.Splash" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/flux_bg</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/avd_flux_splash</item>
-        <item name="windowSplashScreenAnimationDuration">900</item>
+        <item name="windowSplashScreenAnimationDuration">420</item>
         <item name="postSplashScreenTheme">@style/Theme.FluxDNS</item>
     </style>
 </resources>

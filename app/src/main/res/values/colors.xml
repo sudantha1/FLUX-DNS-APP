@@ -1,9 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="flux_bg">#FF060A14</color>
-    <color name="flux_bg_top">#FF0B1224</color>
-    <color name="flux_cyan">#FF22D3EE</color>
-    <color name="flux_violet">#FF8B5CF6</color>
-    <color name="flux_blue">#FF3B82F6</color>
-    <color name="ic_launcher_bg">#FF070C1A</color>
+    <color name="flux_bg">#FF090A0D</color>
+    <color name="flux_surface">#FF111318</color>
+    <color name="flux_accent">#FF3B82F6</color>
+    <color name="ic_launcher_bg">#FF0B0D12</color>
 </resources>

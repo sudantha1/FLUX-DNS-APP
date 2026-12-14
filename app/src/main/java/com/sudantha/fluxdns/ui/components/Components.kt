@@ -1,10 +1,8 @@
 package com.sudantha.fluxdns.ui.components
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
@@ -36,6 +34,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -45,15 +45,14 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -62,88 +61,69 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.ui.text.input.ImeAction
-import coil3.compose.AsyncImage
 import com.sudantha.fluxdns.ui.theme.Flux
+import com.sudantha.fluxdns.ui.theme.Mono
 import java.text.NumberFormat
-import kotlin.math.abs
+import java.util.Locale
 
 // ------------------------------------------------------------------ formatting
 
 private val nf = NumberFormat.getIntegerInstance()
 fun fmt(v: Long): String = nf.format(v)
 fun compact(v: Long): String = when {
-    v >= 1_000_000_000 -> String.format("%.1fB", v / 1e9)
-    v >= 1_000_000 -> String.format("%.1fM", v / 1e6)
-    v >= 10_000 -> String.format("%.1fK", v / 1e3)
+    v >= 1_000_000_000 -> String.format(Locale.US, "%.1fB", v / 1e9)
+    v >= 1_000_000 -> String.format(Locale.US, "%.1fM", v / 1e6)
+    v >= 10_000 -> String.format(Locale.US, "%.1fK", v / 1e3)
     else -> fmt(v)
 }
 
-fun flagEmoji(code: String?): String {
-    val c = code?.uppercase() ?: return ""
-    if (c.length != 2 || !c.all { it in 'A'..'Z' }) return ""
-    val first = Character.codePointAt(c, 0) - 0x41 + 0x1F1E6
-    val second = Character.codePointAt(c, 1) - 0x41 + 0x1F1E6
-    return String(Character.toChars(first)) + String(Character.toChars(second))
+fun domainGlyph(dom: String): String {
+    val clean = dom.lowercase().trim().trimEnd('.').removePrefix("www.")
+    if (clean.isEmpty()) return "--"
+    val parts = clean.split('.')
+    val core = if (parts.size >= 2) parts[parts.size - 2] else parts[0]
+    return core.take(2).uppercase()
 }
 
-private val palette = listOf(Flux.Blue, Flux.Green, Flux.Red, Flux.Violet, Flux.Amber, Flux.Cyan, Flux.Pink, Flux.Indigo)
-fun colorFor(s: String): Color {
-    var h = 0
-    for (ch in s) h = h * 31 + ch.code
-    return palette[abs(h) % palette.size]
-}
+// ------------------------------------------------------------------ interaction
 
-fun faviconDomain(dom: String): String {
-    val d = dom.lowercase().trim().trimEnd('.')
-    return when {
-        listOf("doubleclick.net", "googlesyndication", "googleapis.com", "gstatic.com", "app-measurement.com").any { it in d } -> "google.com"
-        "ytimg.com" in d || "googlevideo.com" in d -> "youtube.com"
-        "fbcdn.net" in d || "fbsbx.com" in d -> "facebook.com"
-        "cdninstagram.com" in d -> "instagram.com"
-        "whatsapp.net" in d -> "whatsapp.com"
-        "tiktokcdn.com" in d || "tiktokv.com" in d -> "tiktok.com"
-        else -> d.split('.').takeLast(2).joinToString(".")
-    }
-}
-
-// ------------------------------------------------------------------ modifiers
-
-/** Springy press-scale feedback, done in the graphics layer so it never triggers relayout. */
+/** Crisp, understated tactile press scale in the GPU layer (no cartoon rubber bounce, zero relayout). */
 fun Modifier.bounceClick(enabled: Boolean = true, onClick: () -> Unit): Modifier = composed {
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.965f else 1f, spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow), label = "press")
-    val haptic = LocalHapticFeedback.current
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.985f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh),
+        label = "press",
+    )
     this
-        .graphicsLayer { scaleX = scale; scaleY = scale }
-        .clickable(interactionSource = src, indication = null, enabled = enabled) {
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            onClick()
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
         }
+        .clickable(interactionSource = src, indication = null, enabled = enabled, onClick = onClick)
 }
 
 // ------------------------------------------------------------------ containers
 
-val CardShape = RoundedCornerShape(24.dp)
+val CardShape = RoundedCornerShape(14.dp)
 
 @Composable
 fun FluxCard(
     modifier: Modifier = Modifier,
-    padding: PaddingValues = PaddingValues(18.dp),
+    padding: PaddingValues = PaddingValues(16.dp),
     highlight: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -151,30 +131,50 @@ fun FluxCard(
         modifier
             .fillMaxWidth()
             .clip(CardShape)
-            .background(Brush.verticalGradient(listOf(Flux.SurfaceHi, Flux.Surface)))
-            .border(1.dp, if (highlight) Brush.linearGradient(listOf(Flux.Cyan.copy(.6f), Flux.Violet.copy(.6f))) else Brush.linearGradient(listOf(Flux.StrokeHi, Flux.Stroke)), CardShape)
+            .background(Flux.Surface)
+            .border(
+                width = 1.dp,
+                color = if (highlight) Flux.Accent.copy(alpha = 0.42f) else Flux.Stroke,
+                shape = CardShape,
+            )
             .padding(padding),
         content = content,
     )
 }
 
 @Composable
-fun SectionHeader(title: String, subtitle: String? = null, modifier: Modifier = Modifier, trailing: @Composable (RowScope.() -> Unit)? = null) {
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = Flux.Text)
-            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Flux.Muted, modifier = Modifier.padding(top = 2.dp))
-        }
-        if (trailing != null) Row(verticalAlignment = Alignment.CenterVertically, content = trailing)
-    }
+fun SectionLabel(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text.uppercase(),
+        color = Flux.Dim,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 0.9.sp,
+        modifier = modifier,
+    )
 }
 
 @Composable
-fun IconBadge(icon: ImageVector, tint: Color, size: Dp = 40.dp) {
-    Box(
-        Modifier.size(size).clip(RoundedCornerShape(size * 0.32f)).background(tint.copy(alpha = .14f)),
-        contentAlignment = Alignment.Center,
-    ) { Icon(icon, null, tint = tint, modifier = Modifier.size(size * 0.52f)) }
+fun SectionHeader(
+    title: String,
+    subtitle: String? = null,
+    modifier: Modifier = Modifier,
+    trailing: @Composable (RowScope.() -> Unit)? = null,
+) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = Flux.Text)
+            if (subtitle != null) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Flux.Muted,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+        }
+        if (trailing != null) Row(verticalAlignment = Alignment.CenterVertically, content = trailing)
+    }
 }
 
 // ------------------------------------------------------------------ buttons
@@ -186,126 +186,200 @@ fun GradientButton(
     icon: ImageVector? = null,
     loading: Boolean = false,
     enabled: Boolean = true,
+    danger: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val alpha by animateFloatAsState(if (enabled) 1f else .45f, label = "btnAlpha")
+    val bg = if (danger) Flux.Danger else Flux.AccentDeep
     Box(
         modifier
-            .height(52.dp)
-            .graphicsLayer { this.alpha = alpha }
-            .clip(RoundedCornerShape(16.dp))
-            .background(Flux.AccentH)
+            .height(46.dp)
+            .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
+            .clip(RoundedCornerShape(10.dp))
+            .background(bg)
             .bounceClick(enabled && !loading, onClick)
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 18.dp),
         contentAlignment = Alignment.Center,
     ) {
         if (loading) {
-            CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.5.dp)
+            CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
         } else {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                if (icon != null) { Icon(icon, null, tint = Color.White, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)) }
-                Text(text, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                if (icon != null) {
+                    Icon(icon, null, tint = Color.White, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(text, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
             }
         }
     }
 }
 
 @Composable
-fun GhostButton(text: String, modifier: Modifier = Modifier, icon: ImageVector? = null, tint: Color = Flux.Cyan, onClick: () -> Unit) {
+fun GhostButton(
+    text: String,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    danger: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val fg = if (danger) Flux.Danger else Flux.Text
+    val border = if (danger) Flux.Danger.copy(alpha = 0.35f) else Flux.StrokeHi
+    val bg = if (danger) Flux.Danger.copy(alpha = 0.08f) else Flux.SurfaceHi
     Row(
         modifier
-            .height(40.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(tint.copy(alpha = .12f))
-            .border(1.dp, tint.copy(alpha = .25f), RoundedCornerShape(12.dp))
+            .height(36.dp)
+            .clip(RoundedCornerShape(9.dp))
+            .background(bg)
+            .border(1.dp, border, RoundedCornerShape(9.dp))
             .bounceClick(onClick = onClick)
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
     ) {
-        if (icon != null) { Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)) }
-        Text(text, color = tint, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
+        if (icon != null) {
+            Icon(icon, null, tint = fg, modifier = Modifier.size(15.dp))
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(text, color = fg, fontWeight = FontWeight.Medium, fontSize = 12.5.sp, maxLines = 1)
     }
 }
 
 @Composable
-fun RoundIconButton(icon: ImageVector, modifier: Modifier = Modifier, tint: Color = Flux.Text, bg: Color = Flux.SurfaceHi, size: Dp = 40.dp, onClick: () -> Unit) {
+fun RoundIconButton(
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+    tint: Color = Flux.Muted,
+    size: Dp = 36.dp,
+    onClick: () -> Unit,
+) {
     Box(
-        modifier.size(size).clip(CircleShape).background(bg).border(1.dp, Flux.Stroke, CircleShape).bounceClick(onClick = onClick),
+        modifier
+            .size(size)
+            .clip(RoundedCornerShape(9.dp))
+            .background(Flux.Surface)
+            .border(1.dp, Flux.Stroke, RoundedCornerShape(9.dp))
+            .bounceClick(onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Icon(icon, null, tint = tint, modifier = Modifier.size(size * 0.5f)) }
+    ) { Icon(icon, null, tint = tint, modifier = Modifier.size(17.dp)) }
 }
 
 // ------------------------------------------------------------------ selection
 
 @Composable
-fun SelectChip(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val bg by animateColorAsState(if (selected) Flux.Cyan.copy(alpha = .16f) else Flux.SurfaceHi, tween(220), label = "chipBg")
-    val border by animateColorAsState(if (selected) Flux.Cyan.copy(alpha = .7f) else Flux.Stroke, tween(220), label = "chipBorder")
-    val fg by animateColorAsState(if (selected) Flux.Cyan else Flux.Muted, tween(220), label = "chipFg")
+fun SelectChip(
+    text: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val bg = if (selected) Flux.Accent.copy(alpha = 0.14f) else Flux.Surface
+    val border = if (selected) Flux.Accent.copy(alpha = 0.65f) else Flux.Stroke
+    val fg = if (selected) Flux.Text else Flux.Muted
     Box(
         modifier
-            .clip(RoundedCornerShape(50))
+            .clip(RoundedCornerShape(8.dp))
             .background(bg)
-            .border(1.dp, border, RoundedCornerShape(50))
+            .border(1.dp, border, RoundedCornerShape(8.dp))
             .bounceClick(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center,
-    ) { Text(text, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+    ) {
+        Text(text, color = fg, fontSize = 12.5.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1)
+    }
 }
 
-/** Segmented control with a sliding gradient indicator. */
+/** Architectural segmented control with sliding active tab (zero layout thrash via IntOffset). */
 @Composable
-fun Segmented(options: List<String>, selected: Int, modifier: Modifier = Modifier, onSelect: (Int) -> Unit) {
+fun Segmented(
+    options: List<String>,
+    selected: Int,
+    modifier: Modifier = Modifier,
+    onSelect: (Int) -> Unit,
+) {
     BoxWithConstraints(
         modifier
             .fillMaxWidth()
-            .height(46.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .height(40.dp)
+            .clip(RoundedCornerShape(10.dp))
             .background(Flux.Surface)
-            .border(1.dp, Flux.Stroke, RoundedCornerShape(16.dp))
-            .padding(4.dp),
+            .border(1.dp, Flux.Stroke, RoundedCornerShape(10.dp))
+            .padding(3.dp),
     ) {
         val w = maxWidth / options.size
-        val x by animateDpAsState(w * selected, spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow), label = "seg")
+        val x by animateDpAsState(
+            targetValue = w * selected,
+            animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+            label = "seg",
+        )
         Box(
-            Modifier.offset(x = x).width(w).fillMaxHeight().clip(RoundedCornerShape(12.dp))
-                .background(Brush.horizontalGradient(listOf(Flux.Cyan.copy(.22f), Flux.Violet.copy(.22f))))
-                .border(1.dp, Flux.Cyan.copy(.35f), RoundedCornerShape(12.dp)),
+            Modifier
+                .offset { IntOffset(x.roundToPx(), 0) }
+                .width(w)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(7.dp))
+                .background(Flux.SurfaceHi)
+                .border(1.dp, Flux.StrokeHi, RoundedCornerShape(7.dp)),
         )
         Row(Modifier.fillMaxWidth().fillMaxHeight()) {
             options.forEachIndexed { i, label ->
-                val c by animateColorAsState(if (i == selected) Flux.Text else Flux.Muted, label = "segText")
+                val c by animateColorAsState(if (i == selected) Flux.Text else Flux.Muted, tween(160), label = "segText")
                 Box(
-                    Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(12.dp)).bounceClick { onSelect(i) },
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(7.dp))
+                        .clickable { onSelect(i) },
                     contentAlignment = Alignment.Center,
-                ) { Text(label, color = c, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1) }
+                ) {
+                    Text(
+                        label,
+                        color = c,
+                        fontWeight = if (i == selected) FontWeight.SemiBold else FontWeight.Medium,
+                        fontSize = 12.5.sp,
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-fun ToggleRow(title: String, desc: String? = null, checked: Boolean, icon: ImageVector? = null, tint: Color = Flux.Cyan, onChange: (Boolean) -> Unit) {
-    val haptic = LocalHapticFeedback.current
+fun ToggleRow(
+    title: String,
+    desc: String? = null,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onChange(!checked) }.padding(vertical = 10.dp, horizontal = 4.dp),
+        Modifier
+            .fillMaxWidth()
+            .clickable { onChange(!checked) }
+            .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (icon != null) { IconBadge(icon, tint, 38.dp); Spacer(Modifier.width(12.dp)) }
         Column(Modifier.weight(1f)) {
-            Text(title, color = Flux.Text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-            if (desc != null) Text(desc, color = Flux.Muted, fontSize = 12.5.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 2.dp))
+            Text(title, color = Flux.Text, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+            if (desc != null) {
+                Text(
+                    desc,
+                    color = Flux.Muted,
+                    fontSize = 12.sp,
+                    lineHeight = 16.5.sp,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
         }
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(12.dp))
         Switch(
             checked = checked,
-            onCheckedChange = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onChange(it) },
+            onCheckedChange = onChange,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.White,
-                checkedTrackColor = tint,
-                checkedBorderColor = tint,
+                checkedTrackColor = Flux.AccentDeep,
+                checkedBorderColor = Flux.AccentDeep,
                 uncheckedThumbColor = Flux.Muted,
-                uncheckedTrackColor = Flux.Bg,
+                uncheckedTrackColor = Flux.SurfaceHi,
                 uncheckedBorderColor = Flux.StrokeHi,
             ),
         )
@@ -326,6 +400,7 @@ fun FluxField(
     password: Boolean = false,
     singleLine: Boolean = true,
     minLines: Int = 1,
+    monospace: Boolean = false,
     keyboardType: KeyboardType = KeyboardType.Text,
     imeAction: ImeAction = ImeAction.Done,
     onIme: (() -> Unit)? = null,
@@ -333,24 +408,25 @@ fun FluxField(
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        label = { Text(label) },
-        placeholder = placeholder?.let { { Text(it, color = Flux.Dim) } },
-        leadingIcon = leading?.let { { Icon(it, null, tint = Flux.Muted) } },
+        label = { Text(label, fontSize = 12.sp) },
+        placeholder = placeholder?.let { { Text(it, color = Flux.Dim, fontSize = 13.sp) } },
+        leadingIcon = leading?.let { { Icon(it, null, tint = Flux.Muted, modifier = Modifier.size(18.dp)) } },
         trailingIcon = trailing,
+        textStyle = if (monospace) Mono.copy(fontSize = 13.5.sp, color = Flux.Text) else TextStyle(fontSize = 14.sp, color = Flux.Text),
         singleLine = singleLine,
         minLines = minLines,
         visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction, autoCorrectEnabled = false),
         keyboardActions = KeyboardActions(onAny = { onIme?.invoke() }),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(10.dp),
         colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = Flux.Cyan,
+            focusedBorderColor = Flux.Accent,
             unfocusedBorderColor = Flux.Stroke,
-            focusedContainerColor = Flux.Bg.copy(alpha = .55f),
-            unfocusedContainerColor = Flux.Bg.copy(alpha = .55f),
-            focusedLabelColor = Flux.Cyan,
+            focusedContainerColor = Flux.Bg,
+            unfocusedContainerColor = Flux.Bg,
+            focusedLabelColor = Flux.AccentSoft,
             unfocusedLabelColor = Flux.Muted,
-            cursorColor = Flux.Cyan,
+            cursorColor = Flux.Accent,
             focusedTextColor = Flux.Text,
             unfocusedTextColor = Flux.Text,
         ),
@@ -358,140 +434,186 @@ fun FluxField(
     )
 }
 
-// ------------------------------------------------------------------ data viz
-
-/** Counts smoothly from the previous value to [value] (double precision, so big totals stay exact). */
-@Composable
-fun AnimatedNumber(value: Long, style: TextStyle, color: Color = Flux.Text, compactMode: Boolean = false, suffix: String = "") {
-    val from = remember { mutableDoubleStateOf(0.0) }
-    val anim = remember { Animatable(1f) }
-    val target = remember { mutableDoubleStateOf(0.0) }
-    LaunchedEffect(value) {
-        val cur = from.doubleValue + (target.doubleValue - from.doubleValue) * anim.value
-        from.doubleValue = cur
-        target.doubleValue = value.toDouble()
-        anim.snapTo(0f)
-        anim.animateTo(1f, tween(750, easing = FastOutSlowInEasing))
-    }
-    val shown = (from.doubleValue + (target.doubleValue - from.doubleValue) * anim.value).toLong()
-    Text((if (compactMode) compact(shown) else fmt(shown)) + suffix, style = style.copy(fontFeatureSettings = "tnum"), color = color, maxLines = 1)
-}
+// ------------------------------------------------------------------ data viz & badges
 
 @Composable
-fun ProgressRing(fraction: Float, color: Color, modifier: Modifier = Modifier, stroke: Dp = 8.dp, track: Color = Flux.Stroke, content: @Composable () -> Unit = {}) {
-    val f by animateFloatAsState(fraction.coerceIn(0f, 1f), tween(900, easing = FastOutSlowInEasing), label = "ring")
+fun ProgressRing(
+    fraction: Float,
+    color: Color = Flux.Accent,
+    modifier: Modifier = Modifier,
+    stroke: Dp = 5.dp,
+    track: Color = Flux.Stroke,
+    content: @Composable () -> Unit = {},
+) {
+    val f by animateFloatAsState(fraction.coerceIn(0f, 1f), tween(500, easing = FastOutSlowInEasing), label = "ring")
     Box(
         modifier.drawBehind {
             val s = stroke.toPx()
             val d = size.minDimension - s
             val tl = Offset((size.width - d) / 2, (size.height - d) / 2)
             drawArc(track, 0f, 360f, false, tl, Size(d, d), style = Stroke(s))
-            drawArc(
-                Brush.sweepGradient(listOf(color.copy(alpha = .55f), color, color)), -90f, 360f * f, false, tl, Size(d, d),
-                style = Stroke(s, cap = StrokeCap.Round),
-            )
+            if (f > 0.001f) {
+                drawArc(color, -90f, 360f * f, false, tl, Size(d, d), style = Stroke(s, cap = StrokeCap.Round))
+            }
         },
         contentAlignment = Alignment.Center,
     ) { content() }
 }
 
 @Composable
-fun LinearBar(fraction: Float, color: Color, modifier: Modifier = Modifier, height: Dp = 6.dp) {
-    val f by animateFloatAsState(fraction.coerceIn(0f, 1f), tween(800, easing = FastOutSlowInEasing), label = "bar")
+fun LinearBar(
+    fraction: Float,
+    color: Color = Flux.Accent,
+    modifier: Modifier = Modifier,
+    height: Dp = 3.dp,
+) {
+    val clamped = fraction.coerceIn(0f, 1f)
     Box(
-        modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(50)).background(Flux.Stroke).drawBehind {
-            drawRoundRect(
-                Brush.horizontalGradient(listOf(color.copy(alpha = .6f), color)),
-                size = Size(size.width * f, size.height),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2),
-            )
-        },
+        modifier
+            .fillMaxWidth()
+            .height(height)
+            .clip(RoundedCornerShape(50))
+            .background(Flux.Stroke)
+            .drawBehind {
+                if (clamped > 0f) {
+                    drawRoundRect(
+                        color = color,
+                        size = Size(size.width * clamped, size.height),
+                        cornerRadius = CornerRadius(size.height / 2f),
+                    )
+                }
+            },
     )
 }
 
-// ------------------------------------------------------------------ misc
-
+/**
+ * Privacy-preserving, zero-network, zero-jank monochrome domain glyph tile.
+ * Replaces multi-color rainbow boxes and external Google favicon HTTP calls.
+ */
 @Composable
-fun Favicon(domain: String, size: Dp = 36.dp, forced: Color? = null) {
-    val host = remember(domain) { faviconDomain(domain) }
-    val bg = forced ?: remember(host) { colorFor(host) }
+fun DomainMark(domain: String, size: Dp = 28.dp) {
+    val glyph = remember(domain) { domainGlyph(domain) }
     Box(
-        Modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(bg.copy(alpha = .18f)),
+        Modifier
+            .size(size)
+            .clip(RoundedCornerShape(7.dp))
+            .background(Flux.SurfaceHi)
+            .border(1.dp, Flux.Stroke, RoundedCornerShape(7.dp)),
         contentAlignment = Alignment.Center,
     ) {
-        Text(host.firstOrNull()?.uppercase() ?: "?", color = bg, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.42f).sp)
-        AsyncImage(
-            model = "https://www.google.com/s2/favicons?domain=$host&sz=64",
-            contentDescription = null,
-            modifier = Modifier.size(size * 0.58f),
+        Text(
+            text = glyph,
+            color = Flux.Muted,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 10.sp,
+            letterSpacing = 0.3.sp,
+        )
+    }
+}
+
+@Composable
+fun CountryCodeBadge(code: String?) {
+    val c = code?.trim()?.uppercase()?.take(2)?.takeIf { it.length == 2 } ?: "--"
+    Box(
+        Modifier
+            .width(28.dp)
+            .height(20.dp)
+            .clip(RoundedCornerShape(5.dp))
+            .background(Flux.SurfaceHi)
+            .border(1.dp, Flux.Stroke, RoundedCornerShape(5.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            c,
+            color = Flux.Muted,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 10.sp,
         )
     }
 }
 
 @Composable
 fun StatusTag(status: String) {
-    val c = when (status) {
-        "BLOCKED", "REBIND" -> Flux.Red
-        "CACHED", "STALE" -> Flux.Blue
-        "RESOLVED", "ALLOWED" -> Flux.Green
-        "REWRITE", "CUSTOM" -> Flux.Violet
-        "ERROR", "SERVFAIL" -> Flux.Amber
+    val isBlocked = status == "BLOCKED" || status == "REBIND"
+    val isAccent = status == "CACHED" || status == "STALE"
+    val fg = when {
+        isBlocked -> Flux.Danger
+        isAccent -> Flux.AccentSoft
         else -> Flux.Muted
     }
+    val bg = when {
+        isBlocked -> Flux.Danger.copy(alpha = 0.12f)
+        isAccent -> Flux.Accent.copy(alpha = 0.12f)
+        else -> Flux.SurfaceHi
+    }
+    val border = when {
+        isBlocked -> Flux.Danger.copy(alpha = 0.30f)
+        isAccent -> Flux.Accent.copy(alpha = 0.30f)
+        else -> Flux.Stroke
+    }
     Text(
-        status,
-        color = c,
-        fontSize = 10.5.sp,
-        fontWeight = FontWeight.Bold,
-        letterSpacing = 0.6.sp,
-        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(c.copy(alpha = .14f)).padding(horizontal = 7.dp, vertical = 3.dp),
+        text = status,
+        color = fg,
+        fontFamily = FontFamily.Monospace,
+        fontSize = 10.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 0.4.sp,
+        modifier = Modifier
+            .clip(RoundedCornerShape(5.dp))
+            .background(bg)
+            .border(1.dp, border, RoundedCornerShape(5.dp))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
     )
 }
 
 @Composable
-fun SmallBadge(text: String, color: Color = Flux.Muted) {
+fun SmallBadge(text: String, highlighted: Boolean = false) {
     Text(
-        text, color = color, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Flux.Bg).border(1.dp, Flux.Stroke, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+        text = text,
+        color = if (highlighted) Flux.AccentSoft else Flux.Muted,
+        fontFamily = FontFamily.Monospace,
+        fontSize = 10.sp,
+        fontWeight = FontWeight.Medium,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier
+            .clip(RoundedCornerShape(5.dp))
+            .background(if (highlighted) Flux.Accent.copy(alpha = 0.10f) else Flux.SurfaceHi)
+            .border(1.dp, if (highlighted) Flux.Accent.copy(alpha = 0.28f) else Flux.Stroke, RoundedCornerShape(5.dp))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
     )
 }
 
 @Composable
 fun EmptyHint(text: String, modifier: Modifier = Modifier) {
-    Text(text, color = Flux.Dim, fontSize = 13.sp, modifier = modifier.fillMaxWidth().padding(vertical = 14.dp))
+    Text(text, color = Flux.Dim, fontSize = 12.5.sp, modifier = modifier.fillMaxWidth().padding(vertical = 12.dp))
 }
 
 @Composable
-fun PulseDot(color: Color, active: Boolean = true, size: Dp = 10.dp) {
-    if (!active) {
-        Box(Modifier.size(size).clip(CircleShape).background(color.copy(alpha = .5f)))
-        return
-    }
-    val t = rememberInfiniteTransition(label = "pulse")
-    val p by t.animateFloat(0f, 1f, infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart), label = "pulseP")
-    Box(Modifier.size(size * 2.2f), contentAlignment = Alignment.Center) {
-        Box(
-            Modifier.size(size * 2.2f).graphicsLayer { scaleX = 0.45f + p * 0.55f; scaleY = scaleX; alpha = 1f - p }
-                .clip(CircleShape).background(color.copy(alpha = .45f)),
-        )
-        Box(Modifier.size(size).clip(CircleShape).background(color))
-    }
+fun StatusDot(active: Boolean, size: Dp = 7.dp) {
+    val c = if (active) Flux.Accent else Flux.Dim
+    Box(Modifier.size(size).clip(CircleShape).background(c))
 }
 
-/** Skeleton placeholder with a soft shimmer sweep. */
 @Composable
-fun Skeleton(modifier: Modifier = Modifier, height: Dp = 16.dp) {
+fun Skeleton(modifier: Modifier = Modifier, height: Dp = 14.dp) {
     val t = rememberInfiniteTransition(label = "sk")
     val x by t.animateFloat(-1f, 2f, infiniteRepeatable(tween(1300, easing = LinearEasing)), label = "skx")
     Box(
-        modifier.height(height).clip(RoundedCornerShape(8.dp)).drawBehind {
-            drawRect(Flux.SurfaceHi)
-            drawRect(
-                Brush.horizontalGradient(
-                    listOf(Color.Transparent, Flux.StrokeHi.copy(alpha = .55f), Color.Transparent),
-                    startX = size.width * x - size.width * .5f, endX = size.width * x + size.width * .5f,
-                ),
-            )
-        },
+        modifier
+            .height(height)
+            .clip(RoundedCornerShape(6.dp))
+            .drawBehind {
+                drawRect(Flux.SurfaceHi)
+                drawRect(
+                    Brush.horizontalGradient(
+                        listOf(Color.Transparent, Flux.StrokeHi.copy(alpha = 0.45f), Color.Transparent),
+                        startX = size.width * x - size.width * 0.5f,
+                        endX = size.width * x + size.width * 0.5f,
+                    ),
+                )
+            },
     )
 }
