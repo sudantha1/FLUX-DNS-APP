@@ -12,17 +12,21 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.sudantha.fluxdns.ui.AppViewModel
 import com.sudantha.fluxdns.ui.MainScreen
 import com.sudantha.fluxdns.ui.theme.FluxTheme
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : ComponentActivity() {
 
     private val vm: AppViewModel by viewModels()
+    private val composeReady = AtomicBoolean(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
+        splash.setKeepOnScreenCondition { !composeReady.get() }
+        splash.setOnExitAnimationListener { provider -> provider.remove() }
         super.onCreate(savedInstanceState)
 
-        // Immediate handoff onto identical #080D18 surface — avoids competing View + Compose animations.
-        splash.setOnExitAnimationListener { provider -> provider.remove() }
+        // Start authentication and dashboard preloading before the first Compose frame.
+        vm.prepareForLaunch()
 
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
@@ -33,7 +37,9 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             FluxTheme {
-                MainScreen(vm = vm)
+                MainScreen(vm = vm, onFirstLayout = {
+                    if (composeReady.compareAndSet(false, true)) window.decorView.postInvalidate()
+                })
             }
         }
     }

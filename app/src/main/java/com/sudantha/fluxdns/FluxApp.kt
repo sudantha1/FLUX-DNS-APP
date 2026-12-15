@@ -9,6 +9,7 @@ import coil3.disk.directory
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
+import com.sudantha.fluxdns.data.DashboardCache
 import com.sudantha.fluxdns.data.FluxApi
 import com.sudantha.fluxdns.data.Prefs
 import okhttp3.OkHttpClient
@@ -19,11 +20,14 @@ class FluxApp : Application(), SingletonImageLoader.Factory {
         private set
     lateinit var api: FluxApi
         private set
+    lateinit var dashboardCache: DashboardCache
+        private set
 
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)
         api = FluxApi(prefs)
+        dashboardCache = DashboardCache(cacheDir)
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader {

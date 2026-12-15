@@ -11,6 +11,9 @@ object Motion {
     const val Standard = 240
     const val Page = 300
     const val Reveal = 420
+    const val LaunchMinimum = 620
+    const val LaunchDataWait = 1100
+    const val LaunchFade = 220
 
     val Enter = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
     val Exit = CubicBezierEasing(0.4f, 0f, 1f, 1f)

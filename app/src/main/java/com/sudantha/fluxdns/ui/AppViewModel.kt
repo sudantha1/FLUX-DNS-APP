@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.sudantha.fluxdns.FluxApp
 import com.sudantha.fluxdns.data.Analytics
+import com.sudantha.fluxdns.data.DashboardSnapshot
 import com.sudantha.fluxdns.data.AuthException
 import com.sudantha.fluxdns.data.Cfg.str
 import com.sudantha.fluxdns.data.Cfg.strList
@@ -16,6 +17,7 @@ import com.sudantha.fluxdns.data.LogEntry
 import com.sudantha.fluxdns.data.SetupInfo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -61,6 +63,7 @@ data class LogsState(
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val fluxApp = app as FluxApp
     private val prefs = fluxApp.prefs
+    private val dashboardCache = fluxApp.dashboardCache
     val api: FluxApi = fluxApp.api
 
     private val _conn = MutableStateFlow<Conn>(if (prefs.isConfigured) Conn.Connecting else Conn.NotConfigured)
@@ -96,22 +99,39 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _saving = MutableStateFlow(false)
     val saving: StateFlow<Boolean> = _saving.asStateFlow()
 
+    private val _startupReady = MutableStateFlow(!prefs.isConfigured)
+    val startupReady: StateFlow<Boolean> = _startupReady.asStateFlow()
+
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
 
     private var pollJob: Job? = null
+    private var connectionJob: Job? = null
+    private var connectionGeneration = 0L
     private var foreground = false
     private var rowSeq = 0L
     private var newestTs = 0L
     private var logsJob: Job? = null
+    private var logGeneration = 0L
+    private var analyticsRange: String? = null
+    private var analyticsDevice: String? = null
     private val saveMutex = Mutex()
+    private val cacheMutex = Mutex()
 
     val savedUrl get() = prefs.baseUrl
     val savedUser get() = prefs.username
     val savedPass get() = prefs.password
 
     init {
-        if (prefs.isConfigured) connect()
+        if (prefs.isConfigured) {
+            restoreSnapshot(prefs.baseUrl)
+            prepareForLaunch()
+        }
+    }
+
+    /** Idempotent early start; the Activity calls this before composing the first screen. */
+    fun prepareForLaunch() {
+        if (prefs.isConfigured && connectionJob == null) connect()
     }
 
     fun toast(msg: String) { _messages.tryEmit(msg) }
@@ -120,15 +140,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (_tab.value == t) return
         _tab.value = t
         when (t) {
-            Tab.Home -> refreshAnalytics()
-            Tab.Logs -> if (!_logs.value.loadedOnce) reloadLogs()
+            Tab.Home -> if (_analytics.value == null && !_analyticsLoading.value) refreshAnalytics()
+            Tab.Logs -> if (!_logs.value.loadedOnce && !_logs.value.loading) reloadLogs()
             else -> Unit
         }
     }
 
     fun onForeground(fg: Boolean) {
         foreground = fg
-        if (fg) startPolling() else pollJob?.cancel()
+        if (fg) startPolling() else {
+            pollJob?.cancel()
+            viewModelScope.launch { persistSnapshot() }
+        }
     }
 
     // ---------------------------------------------------------------- connection
@@ -136,45 +159,136 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun saveConnection(url: String, user: String, pass: String) {
         val norm = FluxApi.normalizeUrl(url)
         if (norm.isBlank()) { toast("Enter your dashboard URL"); return }
+        val changed = prefs.baseUrl != norm
         prefs.save(norm, user.trim().ifEmpty { "admin" }, pass)
+        if (changed) {
+            logGeneration++
+            logsJob?.cancel()
+            newestTs = 0
+            _config.value = null
+            _setup.value = null
+            _live.value = null
+            _analytics.value = null
+            analyticsRange = null
+            analyticsDevice = null
+            _logs.value = LogsState()
+            viewModelScope.launch { dashboardCache.clear() }
+        }
         connect()
     }
 
     fun connect() {
-        viewModelScope.launch {
-            _conn.value = Conn.Connecting
+        val endpoint = prefs.baseUrl
+        val generation = ++connectionGeneration
+        connectionJob?.cancel()
+        _startupReady.value = false
+        _conn.value = Conn.Connecting
+        connectionJob = viewModelScope.launch {
             try {
                 val st = api.connect()
+                if (generation != connectionGeneration) return@launch
                 _conn.value = Conn.Connected(st.username ?: prefs.username, st.authEnabled)
-                bootstrap()
+                bootstrap(endpoint, generation)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _conn.value = Conn.Failed(friendly(e))
+                if (generation == connectionGeneration) {
+                    _conn.value = Conn.Failed(friendly(e))
+                    _startupReady.value = true
+                }
             }
         }
     }
 
     fun logout() {
+        connectionGeneration++
+        logGeneration++
+        connectionJob?.cancel()
+        pollJob?.cancel()
+        logsJob?.cancel()
+        newestTs = 0
+        prefs.password = ""
+        _config.value = null
+        _setup.value = null
+        _analytics.value = null
+        analyticsRange = null
+        analyticsDevice = null
+        _live.value = null
+        _logs.value = LogsState()
+        _conn.value = Conn.Failed("Signed out. Enter your password to sign in again.")
+        _startupReady.value = true
         viewModelScope.launch {
-            pollJob?.cancel()
+            dashboardCache.clear()
             api.logout()
-            prefs.password = ""
-            _config.value = null
-            _analytics.value = null
-            _live.value = null
-            _logs.value = LogsState()
-            _conn.value = Conn.Failed("Signed out. Enter your password to sign in again.")
         }
     }
 
-    private suspend fun bootstrap() {
-        runCatching { _config.value = api.config() }.onFailure { toast(friendly(it)) }
-        runCatching { _setup.value = api.setupInfo() }
-        refreshAnalytics()
-        refreshLive()
-        if (_tab.value == Tab.Logs) reloadLogs()
-        startPolling()
+    /** Fetches the dashboard in parallel while the launch animation is still visible. */
+    private suspend fun bootstrap(endpoint: String, generation: Long) {
+        coroutineScope {
+            val configJob = launch {
+                runCatching { api.config() }.onSuccess {
+                    if (generation == connectionGeneration) _config.value = it
+                }.onFailure { e ->
+                    if (e is CancellationException) throw e
+                    if (generation == connectionGeneration) toast(friendly(e))
+                }
+            }
+            val setupJob = launch {
+                runCatching { api.setupInfo() }.onSuccess {
+                    if (generation == connectionGeneration) _setup.value = it
+                }.onFailure { if (it is CancellationException) throw it }
+            }
+            val liveJob = launch { refreshLiveNow() }
+            val analyticsJob = launch { fetchAnalytics(silent = false) }
+            if (!_logs.value.loadedOnce && !_logs.value.loading && _logs.value.filter == "ALL" && _logs.value.query.isEmpty()) {
+                logsJob = launch { preloadLogs() }
+            }
+
+            configJob.join()
+            setupJob.join()
+            liveJob.join()
+            analyticsJob.join()
+            if (generation == connectionGeneration && prefs.baseUrl == endpoint) {
+                _startupReady.value = true
+                startPolling()
+                persistSnapshot()
+            }
+        }
+    }
+
+    private fun restoreSnapshot(endpoint: String) {
+        viewModelScope.launch {
+            val snapshot = dashboardCache.read(endpoint) ?: return@launch
+            if (prefs.baseUrl != endpoint) return@launch
+            if (_setup.value == null) _setup.value = snapshot.setup
+            if (_live.value == null) _live.value = snapshot.live
+            if (_analytics.value == null && _range.value == snapshot.range && _device.value == snapshot.device) {
+                _analytics.value = snapshot.analytics
+                if (snapshot.analytics != null) {
+                    analyticsRange = snapshot.range
+                    analyticsDevice = snapshot.device
+                }
+            }
+        }
+    }
+
+    private suspend fun persistSnapshot() {
+        cacheMutex.withLock {
+            val endpoint = prefs.baseUrl
+            if (endpoint.isBlank()) return@withLock
+            val snapshot = DashboardSnapshot(
+                endpoint = endpoint,
+                setup = _setup.value,
+                live = _live.value,
+                analytics = _analytics.value,
+                range = analyticsRange ?: _range.value,
+                device = analyticsDevice ?: _device.value,
+            )
+            if (snapshot.setup != null || snapshot.live != null || snapshot.analytics != null) {
+                dashboardCache.write(snapshot)
+            }
+        }
     }
 
     private fun startPolling() {
@@ -198,7 +312,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshLive() { viewModelScope.launch { refreshLiveNow() } }
 
     private suspend fun refreshLiveNow() {
-        runCatching { api.live() }.onSuccess { _live.value = it }.onFailure { handleBackground(it) }
+        val endpoint = prefs.baseUrl
+        runCatching { api.live() }.onSuccess {
+            if (prefs.baseUrl == endpoint) _live.value = it
+        }.onFailure {
+            if (it is CancellationException) throw it
+            if (prefs.baseUrl == endpoint) handleBackground(it)
+        }
     }
 
     fun setRange(r: String) { if (_range.value != r) { _range.value = r; refreshAnalytics() } }
@@ -209,10 +329,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun fetchAnalytics(silent: Boolean) {
         if (_conn.value !is Conn.Connected) return
         if (!silent) _analyticsLoading.value = true
-        runCatching { api.analytics(_range.value, _device.value) }
-            .onSuccess { _analytics.value = it }
-            .onFailure { if (!silent) toast(friendly(it)) else handleBackground(it) }
-        _analyticsLoading.value = false
+        val requestedRange = _range.value
+        val requestedDevice = _device.value
+        val endpoint = prefs.baseUrl
+        try {
+            runCatching { api.analytics(requestedRange, requestedDevice) }
+                .onSuccess {
+                    if (prefs.baseUrl == endpoint && _range.value == requestedRange && _device.value == requestedDevice) {
+                        _analytics.value = it
+                        analyticsRange = requestedRange
+                        analyticsDevice = requestedDevice
+                    }
+                }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    if (prefs.baseUrl == endpoint) {
+                        if (!silent) toast(friendly(it)) else handleBackground(it)
+                    }
+                }
+        } finally {
+            if (_range.value == requestedRange && _device.value == requestedDevice) _analyticsLoading.value = false
+        }
     }
 
     // ---------------------------------------------------------------- logs
@@ -229,42 +366,69 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun toggleLogPause() = _logs.update { it.copy(paused = !it.paused) }
 
     fun reloadLogs(pull: Boolean = false) {
+        val generation = ++logGeneration
         logsJob?.cancel()
         newestTs = 0
         _logs.update { it.copy(rows = if (pull) it.rows else emptyList(), hasMore = true, loading = true, refreshing = pull) }
         logsJob = viewModelScope.launch {
             val s = _logs.value
-            runCatching { api.logs(0, PAGE, s.filter, s.query, 0) }
-                .onSuccess { page ->
-                    newestTs = page.items.firstOrNull()?.ts ?: 0
-                    _logs.update {
-                        it.copy(rows = page.items.map { e -> LogRow(++rowSeq, e) }, hasMore = page.hasMore,
-                            loading = false, refreshing = false, loadedOnce = true)
-                    }
+            try {
+                val page = api.logs(0, PAGE, s.filter, s.query, 0)
+                if (generation != logGeneration) return@launch
+                newestTs = page.items.firstOrNull()?.ts ?: 0
+                _logs.update {
+                    it.copy(rows = page.items.map { e -> LogRow(++rowSeq, e) }, hasMore = page.hasMore,
+                        loading = false, refreshing = false, loadedOnce = true)
                 }
-                .onFailure { e ->
-                    if (e is CancellationException) throw e
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (generation == logGeneration) {
                     _logs.update { it.copy(loading = false, refreshing = false, loadedOnce = true) }
                     toast(friendly(e))
                 }
+            }
+        }
+    }
+
+    private suspend fun preloadLogs() {
+        if (_logs.value.loadedOnce || _logs.value.filter != "ALL" || _logs.value.query.isNotEmpty()) return
+        val generation = ++logGeneration
+        _logs.update { it.copy(loading = true) }
+        try {
+            val page = api.logs(0, PAGE, "ALL", "", 0)
+            if (generation != logGeneration || _logs.value.filter != "ALL" || _logs.value.query.isNotEmpty()) return
+            newestTs = page.items.firstOrNull()?.ts ?: 0
+            _logs.update {
+                it.copy(rows = page.items.map { e -> LogRow(++rowSeq, e) }, hasMore = page.hasMore,
+                    loading = false, refreshing = false, loadedOnce = true)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Logs are optional at startup; the tab can retry without blocking the dashboard.
+        } finally {
+            if (generation == logGeneration && !_logs.value.loadedOnce) _logs.update { it.copy(loading = false) }
         }
     }
 
     fun loadMoreLogs() {
         val s = _logs.value
         if (s.loading || !s.hasMore || !s.loadedOnce) return
+        val generation = logGeneration
         _logs.update { it.copy(loading = true) }
         logsJob = viewModelScope.launch {
-            runCatching { api.logs(s.rows.size, PAGE, s.filter, s.query, 0) }
-                .onSuccess { page ->
-                    _logs.update {
-                        it.copy(rows = it.rows + page.items.map { e -> LogRow(++rowSeq, e) }, hasMore = page.hasMore, loading = false)
-                    }
+            try {
+                val page = api.logs(s.rows.size, PAGE, s.filter, s.query, 0)
+                if (generation != logGeneration) return@launch
+                _logs.update {
+                    it.copy(rows = it.rows + page.items.map { e -> LogRow(++rowSeq, e) }, hasMore = page.hasMore, loading = false)
                 }
-                .onFailure { e ->
-                    if (e is CancellationException) throw e
-                    _logs.update { it.copy(loading = false) }
-                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (generation == logGeneration) _logs.update { it.copy(loading = false) }
+            }
         }
     }
 

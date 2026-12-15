@@ -10,9 +10,10 @@
     </style>
 
     <style name="Theme.FluxDNS.Splash" parent="Theme.SplashScreen">
+        <item name="android:windowBackground">@color/flux_bg</item>
         <item name="windowSplashScreenBackground">@color/flux_bg</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/avd_flux_splash</item>
-        <item name="windowSplashScreenAnimationDuration">420</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_flux_splash_mark</item>
+        <item name="windowSplashScreenIconBackgroundColor">@color/flux_bg</item>
         <item name="postSplashScreenTheme">@style/Theme.FluxDNS</item>
     </style>
 </resources>

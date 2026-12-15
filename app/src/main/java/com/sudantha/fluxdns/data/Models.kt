@@ -54,6 +54,7 @@ data class CacheStatus(
 )
 
 @Immutable
+@Serializable
 data class LiveStatus(
     val stats: ServerStats = ServerStats(),
     val blocking: BlockingStatus = BlockingStatus(),

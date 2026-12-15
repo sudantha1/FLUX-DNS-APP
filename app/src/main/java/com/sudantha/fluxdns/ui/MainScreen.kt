@@ -53,14 +53,15 @@ import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,11 +69,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
@@ -97,7 +98,9 @@ import com.sudantha.fluxdns.ui.theme.Flux
 import com.sudantha.fluxdns.ui.theme.Mono
 import com.sudantha.fluxdns.ui.theme.Motion
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -112,7 +115,7 @@ private fun Tab.meta(): Pair<String, ImageVector> = when (this) {
 }
 
 @Composable
-fun MainScreen(vm: AppViewModel) {
+fun MainScreen(vm: AppViewModel, onFirstLayout: () -> Unit = {}) {
     val conn by vm.conn.collectAsStateWithLifecycle()
     val config by vm.config.collectAsStateWithLifecycle()
     val setup by vm.setup.collectAsStateWithLifecycle()
@@ -124,6 +127,7 @@ fun MainScreen(vm: AppViewModel) {
     val logs by vm.logs.collectAsStateWithLifecycle()
     val tab by vm.tab.collectAsStateWithLifecycle()
     val saving by vm.saving.collectAsStateWithLifecycle()
+    val startupReady by vm.startupReady.collectAsStateWithLifecycle()
 
     var showIntro by rememberSaveable { mutableStateOf(true) }
     val snackbar = remember { SnackbarHostState() }
@@ -160,7 +164,8 @@ fun MainScreen(vm: AppViewModel) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Flux.backgroundBrush),
+            .background(Flux.backgroundBrush)
+            .onGloballyPositioned { onFirstLayout() },
     ) {
         AnimatedContent(
             targetState = showShell,
@@ -277,6 +282,7 @@ fun MainScreen(vm: AppViewModel) {
                         saving = saving,
                         online = conn is Conn.Connected,
                         connecting = conn is Conn.Connecting,
+                        syncing = conn is Conn.Connected && !startupReady,
                         onOpenSettings = { vm.selectTab(Tab.Settings) },
                         modifier = Modifier.align(Alignment.TopCenter),
                     )
@@ -306,7 +312,7 @@ fun MainScreen(vm: AppViewModel) {
         }
 
         if (showIntro) {
-            FluxLaunchIntro(onFinished = { showIntro = false })
+            FluxLaunchIntro(ready = startupReady, onFinished = { showIntro = false })
         }
     }
 }
@@ -319,6 +325,7 @@ private fun FluxTopBar(
     saving: Boolean,
     online: Boolean,
     connecting: Boolean,
+    syncing: Boolean,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -394,7 +401,7 @@ private fun FluxTopBar(
             Spacer(Modifier.width(7.dp))
             Column {
                 Text(
-                    if (online) "ONLINE" else if (connecting) "CONNECTING" else "OFFLINE",
+                    if (online) if (syncing) "SYNCING" else "ONLINE" else if (connecting) "CONNECTING" else "OFFLINE",
                     style = Mono.copy(fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold),
                     color = if (online) Flux.AccentSoft else Flux.Muted,
                 )
@@ -475,7 +482,7 @@ private fun FluxBottomBar(
                             .selectable(
                                 selected = active,
                                 interactionSource = source,
-                                indication = ripple(bounded = false, radius = 29.dp, color = Flux.AccentSoft),
+                                indication = null,
                                 role = Role.Tab,
                             ) { onSelect(item) },
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -502,126 +509,104 @@ private fun FluxBottomBar(
     }
 }
 
-/**
- * The launch handoff waits for the underlying layout to settle before starting motion.
- * No fixed frame rate or device performance is assumed.
- */
+/** The system splash and this overlay share the same mark, center and solid background. */
 @Composable
-private fun FluxLaunchIntro(onFinished: () -> Unit) {
-    val markScale = remember { Animatable(0.88f) }
+private fun FluxLaunchIntro(ready: Boolean, onFinished: () -> Unit) {
+    val latestReady = rememberUpdatedState(ready)
+    val markScale = remember { Animatable(1f) }
     val ringSweep = remember { Animatable(0f) }
+    val ringAlpha = remember { Animatable(0f) }
     val wordAlpha = remember { Animatable(0f) }
     val overlayAlpha = remember { Animatable(1f) }
 
-    val shieldPath = remember { Path() }
-    val boltPath = remember { Path() }
-
     LaunchedEffect(Unit) {
-        // Let the underlying screen draw before revealing it.
         withFrameNanos { }
         withFrameNanos { }
+        launch {
+            delay(70)
+            markScale.animateTo(1.035f, tween(160, easing = EaseOutExpo))
+            markScale.animateTo(1f, tween(220, easing = EaseOutExpo))
+        }
+        launch {
+            ringAlpha.animateTo(1f, tween(140, easing = FastOutSlowInEasing))
+            ringSweep.animateTo(360f, tween(360, easing = EaseOutExpo))
+        }
+        launch {
+            delay(100)
+            wordAlpha.animateTo(1f, tween(200, easing = FastOutSlowInEasing))
+        }
 
-        launch {
-            markScale.animateTo(1f, tween(320, easing = EaseOutExpo))
-        }
-        launch {
-            ringSweep.animateTo(360f, tween(340, easing = EaseOutExpo))
-        }
-        delay(60)
-        wordAlpha.animateTo(1f, tween(180, easing = FastOutSlowInEasing))
-        delay(100)
-        overlayAlpha.animateTo(0f, tween(180, easing = FastOutSlowInEasing))
+        // Keep the mark visible long enough to be perceived; never block indefinitely on a slow server.
+        delay(Motion.LaunchMinimum.toLong())
+        withTimeoutOrNull(Motion.LaunchDataWait.toLong()) { snapshotFlow { latestReady.value }.first { it } }
+        overlayAlpha.animateTo(0f, tween(Motion.LaunchFade, easing = FastOutSlowInEasing))
         onFinished()
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .graphicsLayer { alpha = overlayAlpha.value }
-            .background(Flux.backgroundBrush),
+            .background(Flux.Bg)
+            .graphicsLayer { alpha = overlayAlpha.value },
         contentAlignment = Alignment.Center,
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Canvas(
-                modifier = Modifier
-                    .size(96.dp)
-                    .graphicsLayer {
-                        scaleX = markScale.value
-                        scaleY = markScale.value
-                    },
-            ) {
-                val w = size.width
-                val h = size.height
+        Box(Modifier.size(108.dp), contentAlignment = Alignment.Center) {
+            Image(
+                painter = painterResource(R.drawable.ic_flux_splash_mark),
+                contentDescription = "Flux DNS",
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    scaleX = markScale.value
+                    scaleY = markScale.value
+                },
+            )
+            Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = ringAlpha.value }) {
+                val inset = 5.dp.toPx()
+                val diameter = size.minDimension - inset * 2f
                 val stroke = 1.6.dp.toPx()
-
-                // Subtle perimeter track + animated Sapphire arc
                 drawCircle(
-                    color = Flux.Stroke,
-                    radius = (w - stroke) * 0.5f,
+                    color = Flux.Stroke.copy(alpha = 0.75f),
+                    radius = diameter / 2f,
                     style = Stroke(width = stroke),
                 )
-                drawArc(
-                    color = Flux.Accent,
-                    startAngle = -90f,
-                    sweepAngle = ringSweep.value,
-                    useCenter = false,
-                    topLeft = Offset(stroke * 0.5f, stroke * 0.5f),
-                    size = Size(w - stroke, h - stroke),
-                    style = Stroke(width = stroke, cap = StrokeCap.Round),
-                )
-
-                // Geometric Flux Shield scaled to 96dp viewport (64x64 coordinate space centered)
-                val pad = w * 0.22f
-                val s = (w - pad * 2f) / 64f
-                fun sx(v: Float) = pad + v * s
-                fun sy(v: Float) = pad + v * s
-
-                shieldPath.rewind()
-                shieldPath.moveTo(sx(32f), sy(6f))
-                shieldPath.lineTo(sx(51.5f), sy(12.5f))
-                shieldPath.lineTo(sx(51.5f), sy(29.6f))
-                shieldPath.cubicTo(sx(51.5f), sy(42.8f), sx(43.2f), sy(53.2f), sx(32f), sy(57.6f))
-                shieldPath.cubicTo(sx(20.8f), sy(53.2f), sx(12.5f), sy(42.8f), sx(12.5f), sy(29.6f))
-                shieldPath.lineTo(sx(12.5f), sy(12.5f))
-                shieldPath.close()
-                drawPath(shieldPath, Flux.AccentDeep)
-
-                boltPath.rewind()
-                boltPath.moveTo(sx(35.4f), sy(16.2f))
-                boltPath.lineTo(sx(23.5f), sy(33.1f))
-                boltPath.lineTo(sx(30.7f), sy(33.1f))
-                boltPath.lineTo(sx(28.6f), sy(46.4f))
-                boltPath.lineTo(sx(40.5f), sy(29.5f))
-                boltPath.lineTo(sx(33.3f), sy(29.5f))
-                boltPath.close()
-                drawPath(boltPath, Flux.Text)
+                if (ringSweep.value > 0f) {
+                    drawArc(
+                        color = Flux.Accent,
+                        startAngle = -90f,
+                        sweepAngle = ringSweep.value,
+                        useCenter = false,
+                        topLeft = Offset(inset, inset),
+                        size = Size(diameter, diameter),
+                        style = Stroke(width = stroke, cap = StrokeCap.Round),
+                    )
+                }
             }
+        }
 
-            Spacer(Modifier.height(18.dp))
-
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.graphicsLayer {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .align(Alignment.Center)
+                .offset(y = 78.dp)
+                .graphicsLayer {
                     alpha = wordAlpha.value
-                    translationY = (1f - wordAlpha.value) * 10f
+                    translationY = (1f - wordAlpha.value) * 8.dp.toPx()
                 },
-            ) {
-                Text(
-                    "FLUX DNS",
-                    color = Flux.Text,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 2.6.sp,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "PRIVATE DNS CONSOLE",
-                    color = Flux.Muted,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 10.sp,
-                    letterSpacing = 1.2.sp,
-                )
-            }
+        ) {
+            Text(
+                "FLUX DNS",
+                color = Flux.Text,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 2.6.sp,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "PRIVATE DNS CONSOLE",
+                color = Flux.Muted,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 10.sp,
+                letterSpacing = 1.2.sp,
+            )
         }
     }
 }
