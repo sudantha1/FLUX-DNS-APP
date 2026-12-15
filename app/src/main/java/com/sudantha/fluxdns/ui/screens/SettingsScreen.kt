@@ -21,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -60,6 +61,7 @@ import com.sudantha.fluxdns.ui.components.FluxCard
 import com.sudantha.fluxdns.ui.components.FluxField
 import com.sudantha.fluxdns.ui.components.GhostButton
 import com.sudantha.fluxdns.ui.components.GradientButton
+import com.sudantha.fluxdns.ui.components.ScreenHeading
 import com.sudantha.fluxdns.ui.components.SectionHeader
 import com.sudantha.fluxdns.ui.components.SectionLabel
 import com.sudantha.fluxdns.ui.components.StatusDot
@@ -123,6 +125,13 @@ fun SettingsScreen(
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        ScreenHeading(
+            title = "Settings",
+            subtitle = "Manage your server and connection.",
+            eyebrow = "PREFERENCES",
+            icon = Icons.Rounded.Tune,
+        )
+
         // 1. Dashboard Endpoint & Credentials
         var url by rememberSaveable(savedUrl) { mutableStateOf(savedUrl) }
         var user by rememberSaveable(savedUser) { mutableStateOf(savedUser.ifBlank { "admin" }) }

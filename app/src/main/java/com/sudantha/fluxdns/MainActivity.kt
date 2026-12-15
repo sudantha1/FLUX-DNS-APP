@@ -21,7 +21,7 @@ class MainActivity : ComponentActivity() {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
 
-        // Immediate handoff onto identical #090A0D surface — avoids competing View + Compose animations.
+        // Immediate handoff onto identical #080D18 surface — avoids competing View + Compose animations.
         splash.setOnExitAnimationListener { provider -> provider.remove() }
 
         enableEdgeToEdge(

@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -51,6 +52,7 @@ import com.sudantha.fluxdns.ui.components.DomainMark
 import com.sudantha.fluxdns.ui.components.FluxCard
 import com.sudantha.fluxdns.ui.components.FluxField
 import com.sudantha.fluxdns.ui.components.GradientButton
+import com.sudantha.fluxdns.ui.components.ScreenHeading
 import com.sudantha.fluxdns.ui.components.SectionHeader
 import com.sudantha.fluxdns.ui.components.SectionLabel
 import com.sudantha.fluxdns.ui.components.Segmented
@@ -81,6 +83,12 @@ fun ShieldScreen(
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        ScreenHeading(
+            title = "Shield",
+            subtitle = "Keep unwanted traffic out of your network.",
+            eyebrow = "PROTECTION",
+            icon = Icons.Rounded.Shield,
+        )
         Segmented(
             options = listOf("Security", "Blocking & TLS", "Parental"),
             selected = seg,

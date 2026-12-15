@@ -1,5 +1,10 @@
 package com.sudantha.fluxdns.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,8 +37,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -52,6 +59,7 @@ import com.sudantha.fluxdns.ui.components.FluxField
 import com.sudantha.fluxdns.ui.components.GradientButton
 import com.sudantha.fluxdns.ui.components.SelectChip
 import com.sudantha.fluxdns.ui.theme.Flux
+import com.sudantha.fluxdns.ui.theme.Motion
 
 @Composable
 fun ConnectScreen(
@@ -68,6 +76,8 @@ fun ConnectScreen(
 
     val connecting = conn is Conn.Connecting
     val errMsg = (conn as? Conn.Failed)?.message
+    var lastError by remember { mutableStateOf("") }
+    LaunchedEffect(errMsg) { if (errMsg != null) lastError = errMsg }
 
     val topPad = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val botPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -75,7 +85,7 @@ fun ConnectScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Flux.Bg),
+            .background(Flux.backgroundBrush),
         contentAlignment = Alignment.Center,
     ) {
         Column(
@@ -94,16 +104,16 @@ fun ConnectScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(11.dp))
-                        .background(Flux.Surface)
-                        .border(1.dp, Flux.Stroke, RoundedCornerShape(11.dp)),
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Flux.SurfaceRaised)
+                        .border(1.dp, Flux.Accent.copy(alpha = 0.35f), RoundedCornerShape(14.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Image(
                         painter = painterResource(R.drawable.ic_flux_logo),
                         contentDescription = "Flux DNS",
-                        modifier = Modifier.size(28.dp),
+                        modifier = Modifier.size(34.dp),
                     )
                 }
                 Spacer(Modifier.width(12.dp))
@@ -121,9 +131,30 @@ fun ConnectScreen(
                 }
             }
 
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(28.dp))
+            Text(
+                "YOUR NETWORK. YOUR RULES.",
+                color = Flux.AccentSoft,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 1.3.sp,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Take control of your DNS.",
+                color = Flux.Text,
+                style = MaterialTheme.typography.headlineMedium,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Connect to your private resolver to see and manage your network in real time.",
+                color = Flux.Muted,
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+            )
+            Spacer(Modifier.height(24.dp))
 
-            FluxCard {
+            FluxCard(highlight = true) {
                 Text(
                     "Connect Endpoint",
                     style = MaterialTheme.typography.titleMedium,
@@ -136,7 +167,11 @@ fun ConnectScreen(
                     modifier = Modifier.padding(top = 2.dp, bottom = 14.dp),
                 )
 
-                if (errMsg != null) {
+                AnimatedVisibility(
+                    visible = errMsg != null,
+                    enter = expandVertically(Motion.enter()) + fadeIn(Motion.enter()),
+                    exit = shrinkVertically(Motion.exit()) + fadeOut(Motion.exit()),
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -149,7 +184,7 @@ fun ConnectScreen(
                     ) {
                         Icon(Icons.Rounded.ErrorOutline, null, tint = Flux.Danger, modifier = Modifier.size(17.dp))
                         Spacer(Modifier.width(9.dp))
-                        Text(errMsg, color = Flux.Danger, fontSize = 12.5.sp, lineHeight = 17.sp)
+                        Text(errMsg ?: lastError, color = Flux.Danger, fontSize = 12.5.sp, lineHeight = 17.sp)
                     }
                 }
 
@@ -232,7 +267,7 @@ fun ConnectScreen(
             Spacer(Modifier.height(14.dp))
             Text(
                 "Credentials are encrypted locally with Android Keystore.",
-                color = Flux.Dim,
+                color = Flux.Muted,
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.Normal,
             )

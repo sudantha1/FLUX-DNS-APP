@@ -1,5 +1,7 @@
 package com.sudantha.fluxdns.ui.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,8 +21,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -41,14 +45,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sudantha.fluxdns.data.TimelinePoint
 import com.sudantha.fluxdns.ui.theme.Flux
+import com.sudantha.fluxdns.ui.theme.Motion
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 /**
- * Zero-allocation, pre-cached Canvas area chart (Sapphire = Total, Muted Crimson = Blocked)
- * with 120fps touch scrubbing and fixed-height header slot (no layout shift when scrubbing).
+ * Cached Canvas paths and gradients, interpolated polling updates and a fixed-height scrub header.
  */
 @Composable
 fun TimelineChart(
@@ -58,7 +63,35 @@ fun TimelineChart(
     height: Dp = 160.dp,
 ) {
     var scrubIndex by remember(points.size, rangeKey) { mutableIntStateOf(-1) }
-    val maxVal = remember(points) { maxOf(5L, points.maxOfOrNull { it.total } ?: 0L).toFloat() }
+    var frame by remember(rangeKey) { mutableStateOf(ChartFrame(points, points)) }
+    val progress = remember(rangeKey) { Animatable(1f) }
+    val reveal = remember(rangeKey) { Animatable(0f) }
+
+    LaunchedEffect(rangeKey) { reveal.animateTo(1f, Motion.enter(Motion.Reveal)) }
+    LaunchedEffect(points, rangeKey) {
+        if (frame.to == points) return@LaunchedEffect
+        val previous = frame.to
+        if (previous.size != points.size || previous.firstOrNull()?.ts != points.firstOrNull()?.ts ||
+            previous.lastOrNull()?.ts != points.lastOrNull()?.ts
+        ) {
+            frame = ChartFrame(points, points)
+            progress.snapTo(1f)
+        } else {
+            val from = if (progress.value < 1f) {
+                frame.from.indices.map { i ->
+                    val a = frame.from[i]
+                    val b = frame.to[i]
+                    TimelinePoint(b.ts, mix(a.total.toFloat(), b.total.toFloat(), progress.value).roundToLong(),
+                        mix(a.blocked.toFloat(), b.blocked.toFloat(), progress.value).roundToLong())
+                }
+            } else previous
+            frame = ChartFrame(from, points)
+            progress.snapTo(0f)
+            progress.animateTo(1f, Motion.enter(Motion.Reveal))
+        }
+    }
+    val fromMax = remember(frame.from) { maxOf(5L, frame.from.maxOfOrNull { it.total } ?: 0L).toFloat() }
+    val toMax = remember(frame.to) { maxOf(5L, frame.to.maxOfOrNull { it.total } ?: 0L).toFloat() }
 
     val timeFormatter = remember(rangeKey) {
         SimpleDateFormat(
@@ -182,19 +215,26 @@ fun TimelineChart(
                 val y = top + (h - top) * i / 3f
                 drawLine(Flux.Stroke, Offset(0f, y), Offset(w, y), 1f)
             }
-            if (points.size < 2) return@Canvas
-            val stepX = w / (points.size - 1)
-            fun y(v: Long) = h - (v / maxVal) * (h - top)
+            if (frame.to.size < 2) return@Canvas
+            val stepX = w / (frame.to.size - 1)
+            val maxVal = mix(fromMax, toMax, progress.value)
+            val opacity = reveal.value
+            fun y(v: Float) = h - (v / maxVal) * (h - top)
+            fun value(index: Int, sel: (TimelinePoint) -> Long): Float {
+                val target = sel(frame.to[index]).toFloat()
+                val start = frame.from.getOrNull(index)?.let(sel)?.toFloat() ?: target
+                return mix(start, target, progress.value)
+            }
 
             fun fillPaths(line: Path, area: Path, sel: (TimelinePoint) -> Long) {
                 line.rewind()
                 area.rewind()
                 var px = 0f
-                var py = y(sel(points[0]))
+                var py = y(value(0, sel))
                 line.moveTo(px, py)
-                for (i in 1 until points.size) {
+                for (i in 1 until frame.to.size) {
                     val x = i * stepX
-                    val yy = y(sel(points[i]))
+                    val yy = y(value(i, sel))
                     val cx = (px + x) * 0.5f
                     line.cubicTo(cx, py, cx, yy, x, yy)
                     px = x
@@ -209,15 +249,15 @@ fun TimelineChart(
             fillPaths(totalLinePath, totalAreaPath) { it.total }
             fillPaths(blockedLinePath, blockedAreaPath) { it.blocked }
 
-            drawPath(totalAreaPath, totalAreaBrush)
-            drawPath(totalLinePath, Flux.Accent, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
-            drawPath(blockedAreaPath, blockedAreaBrush)
-            drawPath(blockedLinePath, Flux.Danger, style = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round))
+            drawPath(totalAreaPath, totalAreaBrush, alpha = opacity)
+            drawPath(totalLinePath, Flux.Accent, alpha = opacity, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+            drawPath(blockedAreaPath, blockedAreaBrush, alpha = opacity)
+            drawPath(blockedLinePath, Flux.Danger, alpha = opacity, style = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round))
 
-            if (scrubIndex in points.indices) {
+            if (scrubIndex in frame.to.indices) {
                 val sx = scrubIndex * stepX
-                val ty = y(points[scrubIndex].total)
-                val by = y(points[scrubIndex].blocked)
+                val ty = y(value(scrubIndex) { it.total })
+                val by = y(value(scrubIndex) { it.blocked })
                 drawLine(Flux.StrokeHi, Offset(sx, 0f), Offset(sx, h), 1.dp.toPx())
                 drawCircle(Flux.Bg, 5.dp.toPx(), Offset(sx, ty))
                 drawCircle(Flux.Accent, 3.5.dp.toPx(), Offset(sx, ty))
@@ -241,11 +281,16 @@ fun TimelineChart(
     }
 }
 
+private data class ChartFrame(val from: List<TimelinePoint>, val to: List<TimelinePoint>)
+
+private fun mix(start: Float, end: Float, progress: Float): Float = start + (end - start) * progress
+
 data class DonutSeg(val name: String, val value: Long, val color: Color)
 
 @Composable
 fun Donut(segs: List<DonutSeg>, modifier: Modifier = Modifier, size: Dp = 118.dp, center: @Composable () -> Unit = {}) {
     val total = segs.sumOf { it.value }.coerceAtLeast(1)
+    val reveal by animateFloatAsState(if (segs.any { it.value > 0 }) 1f else 0f, Motion.enter(Motion.Reveal), label = "donutReveal")
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(size)) {
             val s = 14.dp.toPx()
@@ -260,7 +305,7 @@ fun Donut(segs: List<DonutSeg>, modifier: Modifier = Modifier, size: Dp = 118.dp
                 drawArc(
                     seg.color,
                     start + gap / 2f,
-                    (ang - gap).coerceAtLeast(0.5f),
+                    ((ang - gap).coerceAtLeast(0.5f)) * reveal,
                     false,
                     tl,
                     Size(d, d),

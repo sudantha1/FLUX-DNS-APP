@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Refresh
@@ -61,6 +62,7 @@ import com.sudantha.fluxdns.ui.components.FluxCard
 import com.sudantha.fluxdns.ui.components.FluxField
 import com.sudantha.fluxdns.ui.components.GradientButton
 import com.sudantha.fluxdns.ui.components.RoundIconButton
+import com.sudantha.fluxdns.ui.components.ScreenHeading
 import com.sudantha.fluxdns.ui.components.SelectChip
 import com.sudantha.fluxdns.ui.components.Skeleton
 import com.sudantha.fluxdns.ui.components.SmallBadge
@@ -174,6 +176,14 @@ fun LogsScreen(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
     ) {
+        item(key = "heading", contentType = "heading") {
+            ScreenHeading(
+                title = "Query log",
+                subtitle = "Follow every DNS request as it happens.",
+                eyebrow = "LIVE MONITORING",
+                icon = Icons.AutoMirrored.Rounded.ReceiptLong,
+            )
+        }
         item(key = "controls", contentType = "controls") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 FluxField(
@@ -215,7 +225,7 @@ fun LogsScreen(
 
                     Row(
                         modifier = Modifier
-                            .height(36.dp)
+                            .height(40.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(Flux.Surface)
                             .border(
@@ -239,7 +249,7 @@ fun LogsScreen(
                     }
 
                     Spacer(Modifier.width(6.dp))
-                    RoundIconButton(icon = Icons.Rounded.Refresh, onClick = onRefresh)
+                    RoundIconButton(icon = Icons.Rounded.Refresh, contentDescription = "Refresh query log", onClick = onRefresh)
                 }
             }
         }

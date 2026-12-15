@@ -1,15 +1,20 @@
 package com.sudantha.fluxdns.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,11 +34,13 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -45,6 +52,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +63,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -62,10 +71,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -76,12 +87,14 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import com.sudantha.fluxdns.ui.theme.Flux
 import com.sudantha.fluxdns.ui.theme.Mono
+import com.sudantha.fluxdns.ui.theme.Motion
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -132,13 +145,13 @@ fun faviconDomain(dom: String): String {
 
 // ------------------------------------------------------------------ interaction
 
-/** Crisp, understated tactile press scale in the GPU layer (no cartoon rubber bounce, zero relayout). */
+/** Tactile feedback stays in the graphics layer; it never causes a relayout. */
 fun Modifier.bounceClick(enabled: Boolean = true, onClick: () -> Unit): Modifier = composed {
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.985f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh),
+        targetValue = if (pressed && enabled) 0.975f else 1f,
+        animationSpec = Motion.press(),
         label = "press",
     )
     this
@@ -146,12 +159,17 @@ fun Modifier.bounceClick(enabled: Boolean = true, onClick: () -> Unit): Modifier
             scaleX = scale
             scaleY = scale
         }
-        .clickable(interactionSource = src, indication = null, enabled = enabled, onClick = onClick)
+        .clickable(
+            interactionSource = src,
+            indication = ripple(color = Flux.AccentSoft),
+            enabled = enabled,
+            onClick = onClick,
+        )
 }
 
 // ------------------------------------------------------------------ containers
 
-val CardShape = RoundedCornerShape(14.dp)
+val CardShape = RoundedCornerShape(18.dp)
 
 @Composable
 fun FluxCard(
@@ -160,19 +178,58 @@ fun FluxCard(
     highlight: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val border by animateColorAsState(
+        if (highlight) Flux.Accent.copy(alpha = 0.52f) else Flux.Stroke,
+        Motion.enter(),
+        label = "cardBorder",
+    )
     Column(
         modifier
             .fillMaxWidth()
             .clip(CardShape)
-            .background(Flux.Surface)
-            .border(
-                width = 1.dp,
-                color = if (highlight) Flux.Accent.copy(alpha = 0.42f) else Flux.Stroke,
-                shape = CardShape,
-            )
+            .background(if (highlight) Flux.heroBrush else Flux.cardBrush)
+            .border(1.dp, border, CardShape)
             .padding(padding),
         content = content,
     )
+}
+
+@Composable
+fun ScreenHeading(
+    title: String,
+    subtitle: String,
+    eyebrow: String,
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth().padding(top = 3.dp, bottom = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                eyebrow,
+                color = Flux.AccentSoft,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 1.4.sp,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(title, color = Flux.Text, style = MaterialTheme.typography.headlineSmall)
+            Spacer(Modifier.height(3.dp))
+            Text(subtitle, color = Flux.Muted, fontSize = 12.5.sp)
+        }
+        Spacer(Modifier.width(12.dp))
+        Box(
+            Modifier.size(44.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(Flux.Accent.copy(alpha = 0.12f))
+                .border(1.dp, Flux.Accent.copy(alpha = 0.30f), RoundedCornerShape(14.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, null, tint = Flux.AccentSoft, modifier = Modifier.size(23.dp))
+        }
+    }
 }
 
 @Composable
@@ -222,13 +279,16 @@ fun GradientButton(
     danger: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val bg = if (danger) Flux.Danger else Flux.AccentDeep
+    val shape = RoundedCornerShape(13.dp)
+    val alpha by animateFloatAsState(if (enabled) 1f else 0.48f, Motion.enter(), label = "buttonAlpha")
     Box(
         modifier
-            .height(46.dp)
-            .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
-            .clip(RoundedCornerShape(10.dp))
-            .background(bg)
+            .height(48.dp)
+            .graphicsLayer { this.alpha = alpha }
+            .clip(shape)
+            .background(if (danger) Flux.DangerDeep else Flux.AccentDeep)
+            .then(if (danger) Modifier else Modifier.background(Flux.buttonBrush))
+            .border(1.dp, Color.White.copy(alpha = 0.12f), shape)
             .bounceClick(enabled && !loading, onClick)
             .padding(horizontal = 18.dp),
         contentAlignment = Alignment.Center,
@@ -260,10 +320,10 @@ fun GhostButton(
     val bg = if (danger) Flux.Danger.copy(alpha = 0.08f) else Flux.SurfaceHi
     Row(
         modifier
-            .height(36.dp)
-            .clip(RoundedCornerShape(9.dp))
+            .heightIn(min = 40.dp)
+            .clip(RoundedCornerShape(11.dp))
             .background(bg)
-            .border(1.dp, border, RoundedCornerShape(9.dp))
+            .border(1.dp, border, RoundedCornerShape(11.dp))
             .bounceClick(onClick = onClick)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -282,18 +342,20 @@ fun RoundIconButton(
     icon: ImageVector,
     modifier: Modifier = Modifier,
     tint: Color = Flux.Muted,
-    size: Dp = 36.dp,
+    size: Dp = 40.dp,
+    contentDescription: String? = null,
     onClick: () -> Unit,
 ) {
+    val shape = RoundedCornerShape(12.dp)
     Box(
         modifier
             .size(size)
-            .clip(RoundedCornerShape(9.dp))
-            .background(Flux.Surface)
-            .border(1.dp, Flux.Stroke, RoundedCornerShape(9.dp))
+            .clip(shape)
+            .background(Flux.SurfaceHi)
+            .border(1.dp, Flux.Stroke, shape)
             .bounceClick(onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Icon(icon, null, tint = tint, modifier = Modifier.size(17.dp)) }
+    ) { Icon(icon, contentDescription, tint = tint, modifier = Modifier.size(18.dp)) }
 }
 
 // ------------------------------------------------------------------ selection
@@ -305,15 +367,17 @@ fun SelectChip(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val bg = if (selected) Flux.Accent.copy(alpha = 0.14f) else Flux.Surface
-    val border = if (selected) Flux.Accent.copy(alpha = 0.65f) else Flux.Stroke
-    val fg = if (selected) Flux.Text else Flux.Muted
+    val bg by animateColorAsState(if (selected) Flux.Accent.copy(alpha = 0.18f) else Flux.Surface, Motion.enter(), label = "chipBg")
+    val border by animateColorAsState(if (selected) Flux.Accent.copy(alpha = 0.68f) else Flux.Stroke, Motion.enter(), label = "chipBorder")
+    val fg by animateColorAsState(if (selected) Flux.AccentSoft else Flux.Muted, Motion.enter(), label = "chipText")
+    val shape = RoundedCornerShape(10.dp)
     Box(
         modifier
-            .clip(RoundedCornerShape(8.dp))
+            .heightIn(min = 36.dp)
+            .clip(shape)
             .background(bg)
-            .border(1.dp, border, RoundedCornerShape(8.dp))
-            .bounceClick(onClick = onClick)
+            .border(1.dp, border, shape)
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -329,45 +393,44 @@ fun Segmented(
     modifier: Modifier = Modifier,
     onSelect: (Int) -> Unit,
 ) {
+    if (options.isEmpty()) return
+    val selectedIndex = selected.coerceIn(options.indices)
+    val shape = RoundedCornerShape(13.dp)
     BoxWithConstraints(
         modifier
             .fillMaxWidth()
-            .height(40.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(Flux.Surface)
-            .border(1.dp, Flux.Stroke, RoundedCornerShape(10.dp))
-            .padding(3.dp),
+            .height(46.dp)
+            .clip(shape)
+            .background(Flux.BgBar)
+            .border(1.dp, Flux.Stroke, shape)
+            .padding(4.dp),
     ) {
         val w = maxWidth / options.size
-        val x by animateDpAsState(
-            targetValue = w * selected,
-            animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
-            label = "seg",
-        )
+        val x by animateDpAsState(w * selectedIndex, Motion.selection(), label = "seg")
         Box(
             Modifier
                 .offset { IntOffset(x.roundToPx(), 0) }
                 .width(w)
                 .fillMaxHeight()
-                .clip(RoundedCornerShape(7.dp))
-                .background(Flux.SurfaceHi)
-                .border(1.dp, Flux.StrokeHi, RoundedCornerShape(7.dp)),
+                .clip(RoundedCornerShape(9.dp))
+                .background(Flux.SurfaceRaised)
+                .border(1.dp, Flux.Accent.copy(alpha = 0.46f), RoundedCornerShape(9.dp)),
         )
         Row(Modifier.fillMaxWidth().fillMaxHeight()) {
             options.forEachIndexed { i, label ->
-                val c by animateColorAsState(if (i == selected) Flux.Text else Flux.Muted, tween(160), label = "segText")
+                val c by animateColorAsState(if (i == selectedIndex) Flux.AccentSoft else Flux.Muted, Motion.enter(), label = "segText")
                 Box(
                     Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .clip(RoundedCornerShape(7.dp))
-                        .clickable { onSelect(i) },
+                        .clip(RoundedCornerShape(9.dp))
+                        .selectable(selected = i == selectedIndex, role = Role.Tab) { onSelect(i) },
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         label,
                         color = c,
-                        fontWeight = if (i == selected) FontWeight.SemiBold else FontWeight.Medium,
+                        fontWeight = if (i == selectedIndex) FontWeight.SemiBold else FontWeight.Medium,
                         fontSize = 12.5.sp,
                         maxLines = 1,
                     )
@@ -387,7 +450,7 @@ fun ToggleRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable { onChange(!checked) }
+            .clickable(role = Role.Switch) { onChange(!checked) }
             .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -451,12 +514,12 @@ fun FluxField(
         visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction, autoCorrectEnabled = false),
         keyboardActions = KeyboardActions(onAny = { onIme?.invoke() }),
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(12.dp),
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = Flux.Accent,
             unfocusedBorderColor = Flux.Stroke,
-            focusedContainerColor = Flux.Bg,
-            unfocusedContainerColor = Flux.Bg,
+            focusedContainerColor = Flux.BgBar,
+            unfocusedContainerColor = Flux.BgBar,
             focusedLabelColor = Flux.AccentSoft,
             unfocusedLabelColor = Flux.Muted,
             cursorColor = Flux.Accent,
@@ -470,6 +533,31 @@ fun FluxField(
 // ------------------------------------------------------------------ data viz & badges
 
 @Composable
+fun AnimatedValue(
+    value: String,
+    color: Color = Flux.Text,
+    fontSize: TextUnit = 21.sp,
+    modifier: Modifier = Modifier,
+) {
+    AnimatedContent(
+        targetState = value,
+        transitionSpec = {
+            (fadeIn(Motion.enter()) + slideInVertically(Motion.enter()) { it / 3 }) togetherWith
+                (fadeOut(Motion.exit()) + slideOutVertically(Motion.exit()) { -it / 3 })
+        },
+        label = "metricValue",
+        modifier = modifier,
+    ) { current ->
+        Text(
+            current,
+            style = Mono.copy(fontSize = fontSize, fontWeight = FontWeight.SemiBold),
+            color = color,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
 fun ProgressRing(
     fraction: Float,
     color: Color = Flux.Accent,
@@ -478,7 +566,7 @@ fun ProgressRing(
     track: Color = Flux.Stroke,
     content: @Composable () -> Unit = {},
 ) {
-    val f by animateFloatAsState(fraction.coerceIn(0f, 1f), tween(500, easing = FastOutSlowInEasing), label = "ring")
+    val f by animateFloatAsState(fraction.coerceIn(0f, 1f), Motion.enter(Motion.Reveal), label = "ring")
     Box(
         modifier.drawBehind {
             val s = stroke.toPx()
@@ -500,7 +588,7 @@ fun LinearBar(
     modifier: Modifier = Modifier,
     height: Dp = 3.dp,
 ) {
-    val clamped = fraction.coerceIn(0f, 1f)
+    val clamped by animateFloatAsState(fraction.coerceIn(0f, 1f), Motion.enter(Motion.Reveal), label = "bar")
     Box(
         modifier
             .fillMaxWidth()
@@ -679,27 +767,42 @@ fun EmptyHint(text: String, modifier: Modifier = Modifier) {
 
 @Composable
 fun StatusDot(active: Boolean, size: Dp = 7.dp) {
-    val c = if (active) Flux.Accent else Flux.Dim
-    Box(Modifier.size(size).clip(CircleShape).background(c))
+    if (active) {
+        val transition = rememberInfiniteTransition(label = "statusPulse")
+        val pulse by transition.animateFloat(
+            0.12f, 0.32f,
+            infiniteRepeatable(tween(1400, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "statusGlow",
+        )
+        Box(Modifier.size(size).drawBehind {
+            drawCircle(Flux.Accent.copy(alpha = pulse), radius = this.size.minDimension * 0.85f)
+            drawCircle(Flux.AccentSoft, radius = this.size.minDimension / 2f)
+        })
+    } else {
+        Box(Modifier.size(size).clip(CircleShape).background(Flux.Dim))
+    }
 }
 
 @Composable
 fun Skeleton(modifier: Modifier = Modifier, height: Dp = 14.dp) {
-    val t = rememberInfiniteTransition(label = "sk")
-    val x by t.animateFloat(-1f, 2f, infiniteRepeatable(tween(1300, easing = LinearEasing)), label = "skx")
+    val transition = rememberInfiniteTransition(label = "skeleton")
+    val x by transition.animateFloat(
+        -1f, 1f, infiniteRepeatable(tween(1300, easing = LinearEasing)), label = "skeletonPosition",
+    )
     Box(
         modifier
             .height(height)
-            .clip(RoundedCornerShape(6.dp))
-            .drawBehind {
-                drawRect(Flux.SurfaceHi)
-                drawRect(
-                    Brush.horizontalGradient(
-                        listOf(Color.Transparent, Flux.StrokeHi.copy(alpha = 0.45f), Color.Transparent),
-                        startX = size.width * x - size.width * 0.5f,
-                        endX = size.width * x + size.width * 0.5f,
-                    ),
+            .clip(RoundedCornerShape(8.dp))
+            .drawWithCache {
+                val shimmer = Brush.horizontalGradient(
+                    listOf(Color.Transparent, Flux.StrokeHi.copy(alpha = 0.42f), Color.Transparent),
+                    startX = 0f,
+                    endX = size.width,
                 )
+                onDrawBehind {
+                    drawRect(Flux.SurfaceHi)
+                    translate(left = x * size.width) { drawRect(shimmer) }
+                }
             },
     )
 }

@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Rule
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Refresh
@@ -58,6 +59,7 @@ import com.sudantha.fluxdns.ui.components.FluxCard
 import com.sudantha.fluxdns.ui.components.FluxField
 import com.sudantha.fluxdns.ui.components.GhostButton
 import com.sudantha.fluxdns.ui.components.GradientButton
+import com.sudantha.fluxdns.ui.components.ScreenHeading
 import com.sudantha.fluxdns.ui.components.SectionHeader
 import com.sudantha.fluxdns.ui.components.Segmented
 import com.sudantha.fluxdns.ui.components.Skeleton
@@ -188,6 +190,14 @@ fun ListsScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
     ) {
+        item(key = "heading", contentType = "heading") {
+            ScreenHeading(
+                title = "Rules & lists",
+                subtitle = "Fine-tune what your resolver allows and blocks.",
+                eyebrow = "POLICY CONTROL",
+                icon = Icons.AutoMirrored.Rounded.Rule,
+            )
+        }
         item(key = "seg", contentType = "seg") {
             Segmented(
                 options = listOf("Lists", "Denylist", "Allowlist", "Rewrites"),

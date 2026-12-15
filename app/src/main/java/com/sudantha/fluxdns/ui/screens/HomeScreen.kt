@@ -5,6 +5,11 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,11 +37,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Analytics
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -55,6 +64,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -69,6 +79,9 @@ import com.sudantha.fluxdns.data.Destination
 import com.sudantha.fluxdns.data.LiveStatus
 import com.sudantha.fluxdns.data.NameCount
 import com.sudantha.fluxdns.data.SetupInfo
+import com.sudantha.fluxdns.ui.dashboardMetric
+import com.sudantha.fluxdns.ui.dashboardRatio
+import com.sudantha.fluxdns.ui.components.AnimatedValue
 import com.sudantha.fluxdns.ui.components.CountryCodeBadge
 import com.sudantha.fluxdns.ui.components.DomainMark
 import com.sudantha.fluxdns.ui.components.Donut
@@ -80,6 +93,7 @@ import com.sudantha.fluxdns.ui.components.Legend
 import com.sudantha.fluxdns.ui.components.LinearBar
 import com.sudantha.fluxdns.ui.components.ProgressRing
 import com.sudantha.fluxdns.ui.components.RoundIconButton
+import com.sudantha.fluxdns.ui.components.ScreenHeading
 import com.sudantha.fluxdns.ui.components.SectionHeader
 import com.sudantha.fluxdns.ui.components.SectionLabel
 import com.sudantha.fluxdns.ui.components.SelectChip
@@ -92,6 +106,7 @@ import com.sudantha.fluxdns.ui.components.compact
 import com.sudantha.fluxdns.ui.components.fmt
 import com.sudantha.fluxdns.ui.theme.Flux
 import com.sudantha.fluxdns.ui.theme.Mono
+import com.sudantha.fluxdns.ui.theme.Motion
 import kotlinx.serialization.json.JsonObject
 import java.util.Locale
 
@@ -120,6 +135,7 @@ fun HomeScreen(
     var intelTab by rememberSaveable { mutableIntStateOf(0) }
     var expandedCountry by rememberSaveable { mutableStateOf<String?>(null) }
 
+    val protectionKnown = config != null
     val blockingOn = config?.bool("blocking.enabled", true) ?: true
     val totalRules = (live?.blocking?.denylistExact ?: 0L) + (live?.blocking?.denylistWildcard ?: 0L)
 
@@ -160,36 +176,55 @@ fun HomeScreen(
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        ScreenHeading(
+            title = "Overview",
+            subtitle = "Your DNS network, at a glance.",
+            eyebrow = "NETWORK CONTROL",
+            icon = Icons.Rounded.Analytics,
+        )
+
         // 1. Engine & Protection Status Card
-        FluxCard(highlight = blockingOn) {
+        FluxCard(highlight = protectionKnown && blockingOn) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                Box(
+                    Modifier.size(43.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(if (protectionKnown && blockingOn) Flux.Accent.copy(alpha = 0.20f) else Flux.SurfaceHi)
+                        .border(1.dp, if (protectionKnown && blockingOn) Flux.Accent.copy(alpha = 0.42f) else Flux.StrokeHi, RoundedCornerShape(13.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.Shield, null, tint = if (protectionKnown && blockingOn) Flux.AccentSoft else Flux.Muted, modifier = Modifier.size(24.dp))
+                }
+                Spacer(Modifier.width(11.dp))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        StatusDot(active = blockingOn, size = 7.dp)
-                        Spacer(Modifier.width(8.dp))
+                        StatusDot(active = protectionKnown && blockingOn, size = 6.dp)
+                        Spacer(Modifier.width(6.dp))
                         Text(
-                            if (blockingOn) "Resolver Filtering Active" else "Resolver Filtering Paused",
-                            color = Flux.Text,
+                            if (!protectionKnown) "CHECKING STATUS" else if (blockingOn) "FILTERING ACTIVE" else "FILTERING PAUSED",
+                            color = if (protectionKnown && blockingOn) Flux.AccentSoft else Flux.Muted,
+                            fontSize = 9.5.sp,
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = 15.sp,
+                            letterSpacing = 0.8.sp,
                         )
                     }
                     Text(
-                        text = setup?.dotHostname?.takeIf { it.isNotBlank() }
-                            ?: "DoT · DoH · UDP/TCP DNS Engine",
-                        color = Flux.Muted,
-                        style = Mono.copy(fontSize = 11.5.sp),
+                        if (!protectionKnown) "Connecting to resolver" else if (blockingOn) "You're protected" else "Protection is paused",
+                        color = Flux.Text,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 16.sp,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 3.dp),
+                        modifier = Modifier.padding(top = 2.dp),
                     )
                 }
+                Spacer(Modifier.width(8.dp))
                 Switch(
-                    checked = blockingOn,
+                    checked = protectionKnown && blockingOn,
                     onCheckedChange = onToggleBlocking,
+                    enabled = protectionKnown,
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = Color.White,
                         checkedTrackColor = Flux.AccentDeep,
@@ -201,7 +236,26 @@ fun HomeScreen(
                 )
             }
 
-            HorizontalDivider(color = Flux.Stroke, modifier = Modifier.padding(vertical = 12.dp))
+            Text(
+                if (!protectionKnown) "Your protection status will appear when the resolver connects."
+                else if (blockingOn) "Threats and trackers are filtered automatically."
+                else "DNS still resolves, but filtering rules are currently bypassed.",
+                color = Flux.Muted,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(top = 12.dp),
+            )
+            if (!setup?.dotHostname.isNullOrBlank()) {
+                Text(
+                    setup.dotHostname,
+                    color = Flux.AccentSoft,
+                    style = Mono.copy(fontSize = 11.sp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+
+            HorizontalDivider(color = Flux.Stroke, modifier = Modifier.padding(vertical = 13.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -244,7 +298,11 @@ fun HomeScreen(
                 )
             }
 
-            if (showEndpoints) {
+            AnimatedVisibility(
+                visible = showEndpoints,
+                enter = expandVertically(Motion.enter()) + fadeIn(Motion.enter()),
+                exit = shrinkVertically(Motion.exit()) + fadeOut(Motion.exit()),
+            ) {
                 Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     EndpointRow(
                         label = "DNS-over-TLS (Android Private DNS)",
@@ -296,7 +354,7 @@ fun HomeScreen(
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .height(36.dp)
+                        .height(40.dp)
                         .clip(RoundedCornerShape(9.dp))
                         .background(Flux.Surface)
                         .border(1.dp, Flux.Stroke, RoundedCornerShape(9.dp))
@@ -324,7 +382,7 @@ fun HomeScreen(
                     Icon(Icons.Rounded.ExpandMore, null, tint = Flux.Muted, modifier = Modifier.size(16.dp))
                 }
                 Spacer(Modifier.width(8.dp))
-                RoundIconButton(icon = Icons.Rounded.Refresh, onClick = onRefresh)
+                RoundIconButton(icon = Icons.Rounded.Refresh, contentDescription = "Refresh analytics", onClick = onRefresh)
             }
 
             Row(
@@ -340,63 +398,40 @@ fun HomeScreen(
         // 3. Key Metrics Grid
         val total = analytics?.totalQueries ?: 0L
         val blocked = analytics?.blockedQueries ?: 0L
-        val pct = if (total > 0) blocked.toFloat() / total.toFloat() else 0f
+        val pct = dashboardRatio(blocked, total)
 
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(IntrinsicSize.Max),
+            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            FluxCard(modifier = Modifier.weight(1f).fillMaxHeight(), padding = PaddingValues(14.dp)) {
-                SectionLabel("Queries")
-                Spacer(Modifier.height(8.dp))
-                if (analytics == null && loading) {
-                    Skeleton(Modifier.fillMaxWidth(0.7f), 22.dp)
-                } else {
-                    Text(
-                        text = if (total >= 1_000_000) compact(total) else fmt(total),
-                        style = Mono.copy(fontSize = 20.sp, fontWeight = FontWeight.SemiBold),
-                        color = Flux.Text,
-                        maxLines = 1,
-                    )
-                }
-                Spacer(Modifier.height(3.dp))
-                Text("Total requests", color = Flux.Dim, fontSize = 11.sp, maxLines = 1)
-            }
-
-            FluxCard(modifier = Modifier.weight(1f).fillMaxHeight(), padding = PaddingValues(14.dp)) {
-                SectionLabel("Blocked")
-                Spacer(Modifier.height(8.dp))
-                if (analytics == null && loading) {
-                    Skeleton(Modifier.fillMaxWidth(0.7f), 22.dp)
-                } else {
-                    Text(
-                        text = if (blocked >= 1_000_000) compact(blocked) else fmt(blocked),
-                        style = Mono.copy(fontSize = 20.sp, fontWeight = FontWeight.SemiBold),
-                        color = if (blocked > 0) Flux.Danger else Flux.Text,
-                        maxLines = 1,
-                    )
-                }
-                Spacer(Modifier.height(3.dp))
-                Text("Filtered rules", color = Flux.Dim, fontSize = 11.sp, maxLines = 1)
-            }
-
-            FluxCard(modifier = Modifier.weight(1f).fillMaxHeight(), padding = PaddingValues(14.dp)) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            MetricCard(
+                label = "Queries", value = dashboardMetric(total, analytics != null) { if (it >= 1_000_000) compact(it) else fmt(it) },
+                detail = "Total requests", icon = Icons.Rounded.Analytics, loading = analytics == null && loading,
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+            )
+            MetricCard(
+                label = "Blocked", value = dashboardMetric(blocked, analytics != null) { if (it >= 1_000_000) compact(it) else fmt(it) },
+                detail = "Filtered rules", icon = Icons.Rounded.Block, loading = analytics == null && loading,
+                valueColor = if (blocked > 0) Flux.Danger else Flux.Text,
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+            )
+            FluxCard(modifier = Modifier.weight(1f).fillMaxHeight(), padding = PaddingValues(11.dp)) {
+                SectionLabel("Ratio")
+                Spacer(Modifier.height(4.dp))
+                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                     ProgressRing(
                         fraction = pct,
                         color = Flux.Accent,
-                        stroke = 4.5.dp,
-                        modifier = Modifier.size(66.dp),
+                        stroke = 4.dp,
+                        modifier = Modifier.size(62.dp),
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
                                 String.format(Locale.US, "%.1f%%", pct * 100f),
-                                style = Mono.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                                style = Mono.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
                                 color = Flux.Text,
                             )
-                            Text("ratio", color = Flux.Dim, fontSize = 9.5.sp)
+                            Text("blocked", color = Flux.Muted, fontSize = 8.5.sp)
                         }
                     }
                 }
@@ -485,12 +520,12 @@ fun HomeScreen(
         val g = analytics?.gafam
         val segs = remember(g) {
             listOf(
-                DonutSeg("Google", g?.google ?: 0, Color(0xFF3B82F6)),
-                DonutSeg("Meta", g?.meta ?: 0, Color(0xFF60A5FA)),
-                DonutSeg("Apple", g?.apple ?: 0, Color(0xFF93C5FD)),
-                DonutSeg("Microsoft", g?.microsoft ?: 0, Color(0xFF1D4ED8)),
-                DonutSeg("Amazon", g?.amazon ?: 0, Color(0xFF64748B)),
-                DonutSeg("Others", g?.others ?: 0, Color(0xFF282E3B)),
+                DonutSeg("Google", g?.google ?: 0, Flux.Accent),
+                DonutSeg("Meta", g?.meta ?: 0, Flux.AccentSoft),
+                DonutSeg("Apple", g?.apple ?: 0, Color(0xFFBDD8FF)),
+                DonutSeg("Microsoft", g?.microsoft ?: 0, Flux.AccentDeep),
+                DonutSeg("Amazon", g?.amazon ?: 0, Color(0xFF7389AB)),
+                DonutSeg("Others", g?.others ?: 0, Flux.StrokeHi),
             )
         }
         val sum = segs.sumOf { it.value }
@@ -544,22 +579,43 @@ fun HomeScreen(
 }
 
 @Composable
+private fun MetricCard(
+    label: String,
+    value: String,
+    detail: String,
+    icon: ImageVector,
+    loading: Boolean,
+    modifier: Modifier = Modifier,
+    valueColor: Color = Flux.Text,
+) {
+    FluxCard(modifier = modifier.heightIn(min = 108.dp), padding = PaddingValues(11.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            SectionLabel(label, Modifier.weight(1f))
+            Icon(icon, null, tint = Flux.AccentSoft, modifier = Modifier.size(14.dp))
+        }
+        Spacer(Modifier.height(8.dp))
+        if (loading) {
+            Skeleton(Modifier.fillMaxWidth(0.75f), 23.dp)
+        } else {
+            AnimatedValue(value, color = valueColor, modifier = Modifier.height(27.dp))
+        }
+        Spacer(Modifier.height(3.dp))
+        Text(detail, color = Flux.Muted, fontSize = 10.sp, maxLines = 1)
+    }
+}
+
+@Composable
 private fun TelemetryCell(label: String, value: String, modifier: Modifier = Modifier) {
     Column(modifier) {
         Text(
             label,
-            color = Flux.Dim,
+            color = Flux.Muted,
             fontSize = 10.sp,
             fontWeight = FontWeight.SemiBold,
             letterSpacing = 0.8.sp,
         )
         Spacer(Modifier.height(3.dp))
-        Text(
-            value,
-            style = Mono.copy(fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold),
-            color = Flux.Text,
-            maxLines = 1,
-        )
+        AnimatedValue(value, fontSize = 13.sp, modifier = Modifier.height(19.dp))
     }
 }
 
@@ -568,10 +624,10 @@ private fun RatioCard(label: String, sub: String, fraction: Float, modifier: Mod
     FluxCard(modifier = modifier, padding = PaddingValues(12.dp)) {
         SectionLabel(label)
         Spacer(Modifier.height(6.dp))
-        Text(
+        AnimatedValue(
             String.format(Locale.US, "%.1f%%", (fraction * 100f).coerceIn(0f, 100f)),
-            style = Mono.copy(fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
-            color = Flux.Text,
+            fontSize = 17.sp,
+            modifier = Modifier.height(24.dp),
         )
         Text(sub, color = Flux.Dim, fontSize = 10.5.sp, modifier = Modifier.padding(top = 1.dp))
         Spacer(Modifier.height(8.dp))
@@ -813,7 +869,11 @@ private fun DestinationItem(
                 LinearBar(fraction = dest.count.toFloat() / maxCount, color = Flux.Accent, height = 2.5.dp)
             }
         }
-        if (expanded && dest.topDomains.isNotEmpty()) {
+        AnimatedVisibility(
+            visible = expanded && dest.topDomains.isNotEmpty(),
+            enter = expandVertically(Motion.enter()) + fadeIn(Motion.enter()),
+            exit = shrinkVertically(Motion.exit()) + fadeOut(Motion.exit()),
+        ) {
             FlowRow(
                 modifier = Modifier.padding(top = 8.dp, start = 38.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),

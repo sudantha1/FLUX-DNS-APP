@@ -1,19 +1,22 @@
 package com.sudantha.fluxdns.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +39,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
@@ -49,6 +53,7 @@ import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -69,6 +74,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -89,9 +95,11 @@ import com.sudantha.fluxdns.ui.screens.SettingsScreen
 import com.sudantha.fluxdns.ui.screens.ShieldScreen
 import com.sudantha.fluxdns.ui.theme.Flux
 import com.sudantha.fluxdns.ui.theme.Mono
+import com.sudantha.fluxdns.ui.theme.Motion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private val EaseOutExpo = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
 
@@ -134,8 +142,9 @@ fun MainScreen(vm: AppViewModel) {
     val logsList = rememberLazyListState()
     val listsList = rememberLazyListState()
 
-    // Keep shell stable from Frame 0 when already configured — prevents mid-launch Connect->Home composition hitch.
-    val showShell = (vm.savedUrl.isNotBlank() && conn !is Conn.Failed) || conn is Conn.Connected || config != null
+    // Restore the shell immediately for returning users, but keep first-time connection errors in the form.
+    val restoredConnection = remember { vm.savedUrl.isNotBlank() }
+    val showShell = conn is Conn.Connected || config != null || (restoredConnection && conn is Conn.Connecting)
 
     BackHandler(enabled = showShell && tab != Tab.Home) {
         vm.selectTab(Tab.Home)
@@ -144,125 +153,141 @@ fun MainScreen(vm: AppViewModel) {
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val botInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val contentPadding = PaddingValues(
-        top = topInset + 66.dp,
-        bottom = botInset + 76.dp,
+        top = topInset + 82.dp,
+        bottom = botInset + 96.dp,
     )
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Flux.Bg),
+            .background(Flux.backgroundBrush),
     ) {
-        if (!showShell) {
-            ConnectScreen(
-                conn = conn,
-                initialUrl = vm.savedUrl,
-                initialUser = vm.savedUser,
-                initialPass = vm.savedPass,
-                onConnect = vm::saveConnection,
-            )
-        } else {
-            Box(Modifier.fillMaxSize()) {
-                Crossfade(
-                    targetState = tab,
-                    animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
-                    label = "tabFade",
-                    modifier = Modifier.fillMaxSize(),
-                ) { currentTab ->
-                    when (currentTab) {
-                        Tab.Home -> HomeScreen(
-                            scrollState = homeScroll,
-                            contentPadding = contentPadding,
-                            config = config,
-                            setup = setup,
-                            live = live,
-                            analytics = analytics,
-                            range = range,
-                            device = device,
-                            loading = analyticsLoading,
-                            onRangeChange = vm::setRange,
-                            onDeviceChange = vm::setDevice,
-                            onRefresh = {
-                                vm.refreshAnalytics()
-                                vm.refreshLive()
-                            },
-                            onToggleBlocking = { on ->
-                                vm.updateConfig(if (on) "Filtering enabled" else "Filtering paused") {
-                                    it.with("blocking.enabled", on)
-                                }
-                            },
-                            onQuickDomainAction = vm::addDomain,
-                            onToast = vm::toast,
-                        )
+        AnimatedContent(
+            targetState = showShell,
+            transitionSpec = { fadeIn(Motion.enter(Motion.Page)) togetherWith fadeOut(Motion.exit()) },
+            label = "connectionTransition",
+            modifier = Modifier.fillMaxSize(),
+        ) { shell ->
+            if (!shell) {
+                ConnectScreen(
+                    conn = conn,
+                    initialUrl = vm.savedUrl,
+                    initialUser = vm.savedUser,
+                    initialPass = vm.savedPass,
+                    onConnect = vm::saveConnection,
+                )
+            } else {
+                Box(Modifier.fillMaxSize()) {
+                    AnimatedContent(
+                        targetState = tab,
+                        transitionSpec = {
+                            val direction = navigationDirection(initialState.ordinal, targetState.ordinal)
+                            val distance = 0.032f
+                            (fadeIn(Motion.enter(Motion.Page)) + slideInHorizontally(Motion.enter(Motion.Page)) {
+                                (it * distance * direction).roundToInt()
+                            }) togetherWith (fadeOut(Motion.exit()) + slideOutHorizontally(Motion.exit()) {
+                                (-it * distance * direction).roundToInt()
+                            })
+                        },
+                        label = "tabTransition",
+                        modifier = Modifier.fillMaxSize(),
+                    ) { currentTab ->
+                        when (currentTab) {
+                            Tab.Home -> HomeScreen(
+                                scrollState = homeScroll,
+                                contentPadding = contentPadding,
+                                config = config,
+                                setup = setup,
+                                live = live,
+                                analytics = analytics,
+                                range = range,
+                                device = device,
+                                loading = analyticsLoading,
+                                onRangeChange = vm::setRange,
+                                onDeviceChange = vm::setDevice,
+                                onRefresh = {
+                                    vm.refreshAnalytics()
+                                    vm.refreshLive()
+                                },
+                                onToggleBlocking = { on ->
+                                    vm.updateConfig(if (on) "Filtering enabled" else "Filtering paused") {
+                                        it.with("blocking.enabled", on)
+                                    }
+                                },
+                                onQuickDomainAction = vm::addDomain,
+                                onToast = vm::toast,
+                            )
 
-                        Tab.Logs -> LogsScreen(
-                            listState = logsList,
-                            contentPadding = contentPadding,
-                            state = logs,
-                            onQueryChange = vm::setLogQuery,
-                            onFilterChange = vm::setLogFilter,
-                            onTogglePause = vm::toggleLogPause,
-                            onRefresh = { vm.reloadLogs(pull = true) },
-                            onLoadMore = vm::loadMoreLogs,
-                            onDomainAction = vm::addDomain,
-                            onToast = vm::toast,
-                        )
+                            Tab.Logs -> LogsScreen(
+                                listState = logsList,
+                                contentPadding = contentPadding,
+                                state = logs,
+                                onQueryChange = vm::setLogQuery,
+                                onFilterChange = vm::setLogFilter,
+                                onTogglePause = vm::toggleLogPause,
+                                onRefresh = { vm.reloadLogs(pull = true) },
+                                onLoadMore = vm::loadMoreLogs,
+                                onDomainAction = vm::addDomain,
+                                onToast = vm::toast,
+                            )
 
-                        Tab.Shield -> ShieldScreen(
-                            scrollState = shieldScroll,
-                            contentPadding = contentPadding,
-                            config = config,
-                            saving = saving,
-                            onUpdateConfig = vm::updateConfig,
-                        )
+                            Tab.Shield -> ShieldScreen(
+                                scrollState = shieldScroll,
+                                contentPadding = contentPadding,
+                                config = config,
+                                saving = saving,
+                                onUpdateConfig = vm::updateConfig,
+                            )
 
-                        Tab.Lists -> ListsScreen(
-                            listState = listsList,
-                            contentPadding = contentPadding,
-                            config = config,
-                            live = live,
-                            onUpdateConfig = vm::updateConfig,
-                            onAddDomain = vm::addDomain,
-                            onRemoveDomain = vm::removeDomain,
-                            onRefreshLists = vm::refreshBlocklists,
-                            onToast = vm::toast,
-                        )
+                            Tab.Lists -> ListsScreen(
+                                listState = listsList,
+                                contentPadding = contentPadding,
+                                config = config,
+                                live = live,
+                                onUpdateConfig = vm::updateConfig,
+                                onAddDomain = vm::addDomain,
+                                onRemoveDomain = vm::removeDomain,
+                                onRefreshLists = vm::refreshBlocklists,
+                                onToast = vm::toast,
+                            )
 
-                        Tab.Settings -> SettingsScreen(
-                            scrollState = settingsScroll,
-                            contentPadding = contentPadding,
-                            conn = conn,
-                            savedUrl = vm.savedUrl,
-                            savedUser = vm.savedUser,
-                            savedPass = vm.savedPass,
-                            config = config,
-                            live = live,
-                            saving = saving,
-                            onSaveConnection = vm::saveConnection,
-                            onLogout = vm::logout,
-                            onUpdateConfig = vm::updateConfig,
-                            onFlushCache = vm::flushCache,
-                            onResetAnalytics = vm::resetAnalytics,
-                        )
+                            Tab.Settings -> SettingsScreen(
+                                scrollState = settingsScroll,
+                                contentPadding = contentPadding,
+                                conn = conn,
+                                savedUrl = vm.savedUrl,
+                                savedUser = vm.savedUser,
+                                savedPass = vm.savedPass,
+                                config = config,
+                                live = live,
+                                saving = saving,
+                                onSaveConnection = vm::saveConnection,
+                                onLogout = vm::logout,
+                                onUpdateConfig = vm::updateConfig,
+                                onFlushCache = vm::flushCache,
+                                onResetAnalytics = vm::resetAnalytics,
+                            )
+                        }
                     }
+
+                    FluxTopBar(
+                        topInset = topInset,
+                        subtitle = setup?.dotHostname?.takeIf { it.isNotBlank() } ?: "Private DNS",
+                        ramMb = live?.stats?.heapMb,
+                        saving = saving,
+                        online = conn is Conn.Connected,
+                        connecting = conn is Conn.Connecting,
+                        onOpenSettings = { vm.selectTab(Tab.Settings) },
+                        modifier = Modifier.align(Alignment.TopCenter),
+                    )
+
+                    FluxBottomBar(
+                        botInset = botInset,
+                        selected = tab,
+                        onSelect = vm::selectTab,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
                 }
-
-                FluxTopBar(
-                    topInset = topInset,
-                    subtitle = setup?.dotHostname?.takeIf { it.isNotBlank() } ?: "Private DNS",
-                    ramMb = live?.stats?.heapMb,
-                    saving = saving,
-                    online = conn is Conn.Connected,
-                    onOpenSettings = { vm.selectTab(Tab.Settings) },
-                    modifier = Modifier.align(Alignment.TopCenter),
-                )
-
-                FluxBottomBar(
-                    botInset = botInset,
-                    selected = tab,
-                    onSelect = vm::selectTab,
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                )
             }
         }
 
@@ -270,13 +295,13 @@ fun MainScreen(vm: AppViewModel) {
             hostState = snackbar,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = botInset + 72.dp, start = 16.dp, end = 16.dp),
+                .padding(bottom = botInset + 88.dp, start = 16.dp, end = 16.dp),
         ) { data ->
             Snackbar(
                 snackbarData = data,
-                containerColor = Flux.SurfaceHi,
+                containerColor = Flux.SurfaceRaised,
                 contentColor = Flux.Text,
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(15.dp),
             )
         }
 
@@ -293,72 +318,94 @@ private fun FluxTopBar(
     ramMb: Double?,
     saving: Boolean,
     online: Boolean,
+    connecting: Boolean,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val logoShape = RoundedCornerShape(12.dp)
+    val statusShape = RoundedCornerShape(11.dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(Flux.BgBar)
+            .background(Flux.BgBar.copy(alpha = 0.97f))
             .drawBehind {
                 drawLine(
                     color = Flux.Stroke,
-                    start = Offset(0f, size.height - 1.dp.toPx() * 0.5f),
-                    end = Offset(size.width, size.height - 1.dp.toPx() * 0.5f),
+                    start = Offset(0f, size.height - 0.5f),
+                    end = Offset(size.width, size.height - 0.5f),
                     strokeWidth = 1.dp.toPx(),
                 )
             }
-            .padding(top = topInset + 9.dp, bottom = 10.dp, start = 16.dp, end = 16.dp),
+            .padding(top = topInset + 11.dp, bottom = 11.dp, start = 18.dp, end = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Image(
-            painter = painterResource(R.drawable.ic_flux_logo),
-            contentDescription = "Flux DNS",
-            modifier = Modifier.size(28.dp),
-        )
-        Spacer(Modifier.width(10.dp))
+        Box(
+            Modifier.size(38.dp)
+                .clip(logoShape)
+                .background(Flux.SurfaceRaised)
+                .border(1.dp, Flux.Accent.copy(alpha = 0.35f), logoShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                painter = painterResource(R.drawable.ic_flux_logo),
+                contentDescription = "Flux DNS",
+                modifier = Modifier.size(29.dp),
+            )
+        }
+        Spacer(Modifier.width(11.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "Flux DNS",
                     color = Flux.Text,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 15.5.sp,
+                    fontSize = 17.sp,
+                    letterSpacing = (-0.2).sp,
                 )
                 if (saving) {
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(7.dp))
                     CircularProgressIndicator(
                         modifier = Modifier.size(12.dp),
-                        color = Flux.Accent,
+                        color = Flux.AccentSoft,
                         strokeWidth = 1.8.dp,
                     )
                 }
             }
             Text(
                 subtitle,
-                style = Mono.copy(fontSize = 11.sp),
+                style = Mono.copy(fontSize = 10.5.sp),
                 color = Flux.Muted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        Spacer(Modifier.width(10.dp))
 
         Row(
             modifier = Modifier
-                .clip(RoundedCornerShape(7.dp))
-                .background(Flux.Surface)
-                .border(1.dp, Flux.Stroke, RoundedCornerShape(7.dp))
+                .clip(statusShape)
+                .background(Flux.SurfaceHi)
+                .border(1.dp, if (online) Flux.Accent.copy(alpha = 0.35f) else Flux.Stroke, statusShape)
                 .bounceClick(onClick = onOpenSettings)
-                .padding(horizontal = 9.dp, vertical = 5.dp),
+                .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             StatusDot(active = online, size = 6.dp)
-            Spacer(Modifier.width(6.dp))
-            Text(
-                if (ramMb != null) String.format(Locale.US, "%.1f MB", ramMb) else "SYNC",
-                style = Mono.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
-                color = Flux.Text,
-            )
+            Spacer(Modifier.width(7.dp))
+            Column {
+                Text(
+                    if (online) "ONLINE" else if (connecting) "CONNECTING" else "OFFLINE",
+                    style = Mono.copy(fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold),
+                    color = if (online) Flux.AccentSoft else Flux.Muted,
+                )
+                if (ramMb != null) {
+                    Text(
+                        String.format(Locale.US, "%.1f MB RAM", ramMb),
+                        style = Mono.copy(fontSize = 9.sp),
+                        color = Flux.Muted,
+                    )
+                }
+            }
         }
     }
 }
@@ -371,72 +418,84 @@ private fun FluxBottomBar(
     modifier: Modifier = Modifier,
 ) {
     val entries = Tab.entries
-    BoxWithConstraints(
-        modifier = modifier
+    val shape = RoundedCornerShape(24.dp)
+    Box(
+        modifier
             .fillMaxWidth()
-            .background(Flux.BgBar)
-            .drawBehind {
-                drawLine(
-                    color = Flux.Stroke,
-                    start = Offset(0f, 0f),
-                    end = Offset(size.width, 0f),
-                    strokeWidth = 1.dp.toPx(),
-                )
-            }
-            .padding(bottom = botInset),
+            .padding(start = 14.dp, end = 14.dp, bottom = botInset + 10.dp),
     ) {
-        val tabWidth = maxWidth / entries.size
-        val indicatorWidth = 28.dp
-        val indicatorTarget = tabWidth * selected.ordinal + (tabWidth - indicatorWidth) / 2
-        val indicatorOffset by animateDpAsState(
-            targetValue = indicatorTarget,
-            animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
-            label = "navIndicator",
-        )
-
-        Box(
+        BoxWithConstraints(
             Modifier
-                .offset { IntOffset(indicatorOffset.roundToPx(), 0) }
-                .width(indicatorWidth)
-                .height(2.dp)
-                .clip(RoundedCornerShape(bottomStart = 2.dp, bottomEnd = 2.dp))
-                .background(Flux.Accent),
-        )
-
-        Row(
-            modifier = Modifier
                 .fillMaxWidth()
-                .height(60.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .height(68.dp)
+                .clip(shape)
+                .background(Flux.Nav)
+                .border(1.dp, Flux.StrokeHi, shape)
+                .drawBehind {
+                    drawLine(
+                        brush = Flux.navBrush,
+                        start = Offset(24.dp.toPx(), 0.5f),
+                        end = Offset(size.width - 24.dp.toPx(), 0.5f),
+                        strokeWidth = 1.dp.toPx(),
+                    )
+                },
         ) {
-            entries.forEach { item ->
-                val isSelected = item == selected
-                val (label, icon) = item.meta()
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) { onSelect(item) },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = label,
-                        tint = if (isSelected) Flux.Text else Flux.Dim,
-                        modifier = Modifier.size(20.dp),
+            val tabWidth = maxWidth / entries.size
+            val indicatorWidth = 50.dp
+            val indicatorTarget = tabWidth * selected.ordinal + (tabWidth - indicatorWidth) / 2
+            val indicatorOffset by animateDpAsState(
+                targetValue = indicatorTarget,
+                animationSpec = Motion.selection(),
+                label = "navIndicator",
+            )
+            Box(
+                Modifier
+                    .offset { IntOffset(indicatorOffset.roundToPx(), 7.dp.roundToPx()) }
+                    .width(indicatorWidth)
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(Flux.Accent.copy(alpha = 0.17f))
+                    .border(1.dp, Flux.Accent.copy(alpha = 0.27f), RoundedCornerShape(13.dp)),
+            )
+
+            Row(Modifier.fillMaxWidth().fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+                entries.forEach { item ->
+                    val active = item == selected
+                    val (label, icon) = item.meta()
+                    val source = remember(item) { MutableInteractionSource() }
+                    val color by animateColorAsState(
+                        if (active) Flux.AccentSoft else Flux.Muted,
+                        Motion.enter(),
+                        label = "navColor",
                     )
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        text = label,
-                        color = if (isSelected) Flux.Text else Flux.Dim,
-                        fontSize = 10.5.sp,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                        maxLines = 1,
-                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .selectable(
+                                selected = active,
+                                interactionSource = source,
+                                indication = ripple(bounded = false, radius = 29.dp, color = Flux.AccentSoft),
+                                role = Role.Tab,
+                            ) { onSelect(item) },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = color,
+                            modifier = Modifier.size(21.dp),
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = label,
+                            color = color,
+                            fontSize = 10.sp,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }
@@ -444,9 +503,8 @@ private fun FluxBottomBar(
 }
 
 /**
- * Frame-synchronized, zero-allocation 120fps launch reveal.
- * Waits 2 choreographer frames so initial underlying composition & layout settle completely
- * before starting motion, guaranteeing 0 dropped frames on cold launch.
+ * The launch handoff waits for the underlying layout to settle before starting motion.
+ * No fixed frame rate or device performance is assumed.
  */
 @Composable
 private fun FluxLaunchIntro(onFinished: () -> Unit) {
@@ -459,20 +517,20 @@ private fun FluxLaunchIntro(onFinished: () -> Unit) {
     val boltPath = remember { Path() }
 
     LaunchedEffect(Unit) {
-        // Let frame 1 & 2 finish underlying screen composition, layout & shader warmup first
+        // Let the underlying screen draw before revealing it.
         withFrameNanos { }
         withFrameNanos { }
 
         launch {
-            markScale.animateTo(1f, tween(360, easing = EaseOutExpo))
+            markScale.animateTo(1f, tween(320, easing = EaseOutExpo))
         }
         launch {
-            ringSweep.animateTo(360f, tween(380, easing = EaseOutExpo))
+            ringSweep.animateTo(360f, tween(340, easing = EaseOutExpo))
         }
-        delay(80)
-        wordAlpha.animateTo(1f, tween(200, easing = FastOutSlowInEasing))
-        delay(150)
-        overlayAlpha.animateTo(0f, tween(200, easing = FastOutSlowInEasing))
+        delay(60)
+        wordAlpha.animateTo(1f, tween(180, easing = FastOutSlowInEasing))
+        delay(100)
+        overlayAlpha.animateTo(0f, tween(180, easing = FastOutSlowInEasing))
         onFinished()
     }
 
@@ -480,7 +538,7 @@ private fun FluxLaunchIntro(onFinished: () -> Unit) {
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer { alpha = overlayAlpha.value }
-            .background(Flux.Bg),
+            .background(Flux.backgroundBrush),
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -558,7 +616,7 @@ private fun FluxLaunchIntro(onFinished: () -> Unit) {
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "PRIVATE DNS CONSOLE",
-                    color = Flux.Dim,
+                    color = Flux.Muted,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 10.sp,
                     letterSpacing = 1.2.sp,

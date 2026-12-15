@@ -2,7 +2,7 @@ name: Build FluxDNS APK
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, 'arena/**' ]
   pull_request:
   workflow_dispatch:
 
@@ -32,6 +32,9 @@ jobs:
 
       - name: Make gradlew executable
         run: chmod +x ./gradlew
+
+      - name: Run Unit Tests
+        run: ./gradlew :app:testDebugUnitTest --stacktrace
 
       - name: Build Optimized Release APKs
         run: ./gradlew :app:assembleRelease --stacktrace
