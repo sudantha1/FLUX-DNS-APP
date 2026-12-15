@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -46,7 +47,9 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -61,6 +64,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -73,6 +78,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
 import com.sudantha.fluxdns.ui.theme.Flux
 import com.sudantha.fluxdns.ui.theme.Mono
 import java.text.NumberFormat
@@ -95,6 +102,32 @@ fun domainGlyph(dom: String): String {
     val parts = clean.split('.')
     val core = if (parts.size >= 2) parts[parts.size - 2] else parts[0]
     return core.take(2).uppercase()
+}
+
+fun faviconDomain(dom: String): String {
+    val d = dom.lowercase().trim().trimEnd('.')
+    return when {
+        "doubleclick.net" in d || "googlesyndication" in d || "googleapis.com" in d ||
+            "gstatic.com" in d || "app-measurement.com" in d || "googleadservices.com" in d ||
+            "googleusercontent.com" in d || "gvt1.com" in d || "gvt2.com" in d -> "google.com"
+        "ytimg.com" in d || "googlevideo.com" in d || "youtu.be" in d -> "youtube.com"
+        "fbcdn.net" in d || "fbsbx.com" in d -> "facebook.com"
+        "cdninstagram.com" in d -> "instagram.com"
+        "whatsapp.net" in d -> "whatsapp.com"
+        "vivoglobal.com" in d -> "vivo.com"
+        "tiktokcdn.com" in d || "tiktokv.com" in d || "byteoversea.com" in d -> "tiktok.com"
+        "icloud-content.com" in d || "apple-dns.net" in d || "mzstatic.com" in d -> "apple.com"
+        "msedge.net" in d || "microsoftonline.com" in d || "live.com" in d || "office.net" in d -> "microsoft.com"
+        "amazonaws.com" in d || "cloudfront.net" in d -> "amazon.com"
+        "twimg.com" in d -> "x.com"
+        "redd.it" in d || "redditstatic.com" in d -> "reddit.com"
+        "discordapp.com" in d || "discordapp.net" in d -> "discord.com"
+        "t.me" in d || "tdesktop.com" in d -> "telegram.org"
+        else -> {
+            val parts = d.split('.')
+            if (parts.size >= 2) parts.takeLast(2).joinToString(".") else d
+        }
+    }
 }
 
 // ------------------------------------------------------------------ interaction
@@ -487,50 +520,103 @@ fun LinearBar(
 }
 
 /**
- * Privacy-preserving, zero-network, zero-jank monochrome domain glyph tile.
- * Replaces multi-color rainbow boxes and external Google favicon HTTP calls.
+ * Cached website logo icon inside a clean dark frame.
+ * Falls back to a crisp 2-letter monochrome glyph while loading or when offline.
  */
 @Composable
 fun DomainMark(domain: String, size: Dp = 28.dp) {
-    val glyph = remember(domain) { domainGlyph(domain) }
+    val context = LocalContext.current
+    val host = remember(domain) { faviconDomain(domain) }
+    val glyph = remember(host) { domainGlyph(host) }
+    var loaded by remember(host) { mutableStateOf(false) }
+
+    val req = remember(host) {
+        ImageRequest.Builder(context)
+            .data("https://www.google.com/s2/favicons?domain=$host&sz=64")
+            .size(64, 64)
+            .build()
+    }
+
     Box(
         Modifier
             .size(size)
-            .clip(RoundedCornerShape(7.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(Flux.SurfaceHi)
-            .border(1.dp, Flux.Stroke, RoundedCornerShape(7.dp)),
+            .border(1.dp, Flux.Stroke, RoundedCornerShape(8.dp)),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = glyph,
-            color = Flux.Muted,
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 10.sp,
-            letterSpacing = 0.3.sp,
-        )
+        if (!loaded) {
+            Text(
+                text = glyph,
+                color = Flux.Muted,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 10.sp,
+                letterSpacing = 0.3.sp,
+            )
+        }
+        if (host.isNotBlank()) {
+            AsyncImage(
+                model = req,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                onSuccess = { loaded = true },
+                onError = { loaded = false },
+                modifier = Modifier
+                    .size(size * 0.68f)
+                    .clip(RoundedCornerShape(4.dp)),
+            )
+        }
     }
 }
 
+/**
+ * Cached country flag icon inside a clean rounded frame.
+ * Falls back to the 2-letter ISO code when offline or unavailable.
+ */
 @Composable
 fun CountryCodeBadge(code: String?) {
-    val c = code?.trim()?.uppercase()?.take(2)?.takeIf { it.length == 2 } ?: "--"
+    val context = LocalContext.current
+    val iso = code?.trim()?.uppercase()?.take(2)?.takeIf { it.length == 2 && it.all(Char::isLetter) }
+    var loaded by remember(iso) { mutableStateOf(false) }
+
+    val req = remember(iso) {
+        iso?.let {
+            ImageRequest.Builder(context)
+                .data("https://flagcdn.com/w80/${it.lowercase()}.png")
+                .size(80, 60)
+                .build()
+        }
+    }
+
     Box(
         Modifier
-            .width(28.dp)
-            .height(20.dp)
+            .width(30.dp)
+            .height(21.dp)
             .clip(RoundedCornerShape(5.dp))
             .background(Flux.SurfaceHi)
             .border(1.dp, Flux.Stroke, RoundedCornerShape(5.dp)),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            c,
-            color = Flux.Muted,
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 10.sp,
-        )
+        if (!loaded || iso == null) {
+            Text(
+                iso ?: "--",
+                color = Flux.Muted,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 9.5.sp,
+            )
+        }
+        if (req != null) {
+            AsyncImage(
+                model = req,
+                contentDescription = iso,
+                contentScale = ContentScale.Crop,
+                onSuccess = { loaded = true },
+                onError = { loaded = false },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
     }
 }
 

@@ -15,9 +15,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -340,8 +342,13 @@ fun HomeScreen(
         val blocked = analytics?.blockedQueries ?: 0L
         val pct = if (total > 0) blocked.toFloat() / total.toFloat() else 0f
 
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            FluxCard(modifier = Modifier.weight(1f), padding = PaddingValues(14.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Max),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            FluxCard(modifier = Modifier.weight(1f).fillMaxHeight(), padding = PaddingValues(14.dp)) {
                 SectionLabel("Queries")
                 Spacer(Modifier.height(8.dp))
                 if (analytics == null && loading) {
@@ -355,10 +362,10 @@ fun HomeScreen(
                     )
                 }
                 Spacer(Modifier.height(3.dp))
-                Text("Total requests", color = Flux.Dim, fontSize = 11.sp)
+                Text("Total requests", color = Flux.Dim, fontSize = 11.sp, maxLines = 1)
             }
 
-            FluxCard(modifier = Modifier.weight(1f), padding = PaddingValues(14.dp)) {
+            FluxCard(modifier = Modifier.weight(1f).fillMaxHeight(), padding = PaddingValues(14.dp)) {
                 SectionLabel("Blocked")
                 Spacer(Modifier.height(8.dp))
                 if (analytics == null && loading) {
@@ -372,16 +379,16 @@ fun HomeScreen(
                     )
                 }
                 Spacer(Modifier.height(3.dp))
-                Text("Filtered rules", color = Flux.Dim, fontSize = 11.sp)
+                Text("Filtered rules", color = Flux.Dim, fontSize = 11.sp, maxLines = 1)
             }
 
-            FluxCard(modifier = Modifier.weight(0.88f), padding = PaddingValues(12.dp)) {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            FluxCard(modifier = Modifier.weight(1f).fillMaxHeight(), padding = PaddingValues(14.dp)) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     ProgressRing(
                         fraction = pct,
                         color = Flux.Accent,
                         stroke = 4.5.dp,
-                        modifier = Modifier.size(62.dp),
+                        modifier = Modifier.size(66.dp),
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
@@ -739,6 +746,10 @@ private fun RankedIps(items: List<ClientIp>) {
             if (idx > 0) HorizontalDivider(color = Flux.Stroke)
             Column(Modifier.fillMaxWidth().padding(vertical = 9.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (!it.country.isNullOrBlank()) {
+                        CountryCodeBadge(it.country)
+                        Spacer(Modifier.width(10.dp))
+                    }
                     Column(Modifier.weight(1f)) {
                         Text(
                             it.ip,
@@ -747,11 +758,8 @@ private fun RankedIps(items: List<ClientIp>) {
                         )
                         val meta = listOfNotNull(
                             it.isp?.takeIf { s -> s.isNotBlank() },
-                            listOfNotNull(
-                                it.country?.uppercase()?.takeIf { c -> c.isNotBlank() },
-                                it.location?.takeIf { l -> l.isNotBlank() },
-                            ).joinToString(" · ").takeIf { s -> s.isNotBlank() },
-                        ).joinToString(" — ")
+                            it.location?.takeIf { l -> l.isNotBlank() },
+                        ).joinToString(" · ")
                         if (meta.isNotEmpty()) {
                             Text(meta, color = Flux.Muted, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
